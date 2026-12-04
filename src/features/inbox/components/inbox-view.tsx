@@ -148,7 +148,6 @@ export function InboxView() {
   const [namingView, setNamingView] = useState(false);
   const [viewName, setViewName] = useState("");
   const [savedViewId, setSavedViewId] = useState("");
-  const [confirmBulkDismiss, setConfirmBulkDismiss] = useState(false);
   /**
    * Whether the detail pane owns the screen on a phone.
    *
@@ -189,6 +188,7 @@ export function InboxView() {
   const advanceFromIssueId = useKeyboardStore((state) => state.advanceFromIssueId);
   const clearAdvance = useKeyboardStore((state) => state.clearAdvance);
   const toggleOverlay = useKeyboardStore((state) => state.toggleOverlay);
+  const bulkConfirmOpen = useKeyboardStore((state) => state.bulkConfirmOpen);
   const setBulkConfirmOpen = useKeyboardStore((state) => state.setBulkConfirmOpen);
   const labelPickerOpen = useKeyboardStore((state) => state.labelPickerOpen);
   const setLabelPickerOpen = useKeyboardStore((state) => state.setLabelPickerOpen);
@@ -275,12 +275,9 @@ export function InboxView() {
         : "Select a row in the queue to read it here.";
 
   const selectAllVisible = useCallback(() => {
-    // The follow-up surface shows no queue rows, so there is nothing to select
-    // there. Allowing it would expose the bulk bar and let its actions mutate
-    // issues the user cannot see.
-    if (surface !== "queue" || error) return;
-    setSelectedIds((previous) => toggleSelectAll(previous, filteredIssues));
-  }, [surface, filteredIssues, error]);
+    if (shownIssues.length === 0) return;
+    setSelectedIds((previous) => toggleSelectAll(previous, shownIssues));
+  }, [shownIssues]);
 
   // Passed to the keyboard dispatcher rather than routed through the store: the
   // selection is view state, and this closes over the list that is on screen.
@@ -305,19 +302,25 @@ export function InboxView() {
   );
 
   const visibleSelectedIds = useMemo(
-    () => visibleSelection(selectedIds, filteredIssues),
-    [selectedIds, filteredIssues]
+    () => visibleSelection(selectedIds, shownIssues),
+    [selectedIds, shownIssues]
   );
-  const allVisibleSelected =
-    filteredIssues.length > 0 && visibleSelectedIds.length === filteredIssues.length;
+  const hasBulkTargets = visibleSelectedIds.length > 0;
+  const allVisibleSelected = hasBulkTargets && visibleSelectedIds.length === shownIssues.length;
   const selectedPreview = useMemo(
     () =>
-      filteredIssues
+      shownIssues
         .filter((issue) => selectedIds.has(issue.id))
         .slice(0, 3)
         .map((issue) => issue.title),
-    [filteredIssues, selectedIds]
+    [shownIssues, selectedIds]
   );
+
+  // Cancel a pending confirmation when its targets disappear so it cannot
+  // reopen on retry or keep keyboard shortcuts blocked.
+  useEffect(() => {
+    if (bulkConfirmOpen && !hasBulkTargets) setBulkConfirmOpen(false);
+  }, [bulkConfirmOpen, hasBulkTargets, setBulkConfirmOpen]);
 
   const runBulk = useCallback(
     (payload: Parameters<typeof bulkTriage.mutate>[0]["payload"]) => {
@@ -679,7 +682,7 @@ export function InboxView() {
                 <FollowUpView onOpenIssue={handleOpenFollowUp} />
               )}
             </div>
-            {surface === "queue" && !error && visibleSelectedIds.length > 0 ? (
+            {hasBulkTargets ? (
               // The bulk bar belongs to the queue, not the page toolbar. Here it
               // replaces the shortcut footer for one row instead of growing the
               // toolbar and pushing the whole split pane down mid-task.
@@ -713,10 +716,7 @@ export function InboxView() {
                     size="sm"
                     className="h-8 shrink-0 px-2 text-xs"
                     disabled={bulkTriage.isPending}
-                    onClick={() => {
-                      setConfirmBulkDismiss(true);
-                      setBulkConfirmOpen(true);
-                    }}
+                    onClick={() => setBulkConfirmOpen(true)}
                   >
                     Dismiss selected
                   </Button>
@@ -756,7 +756,7 @@ export function InboxView() {
                   </Button>
                 </div>
               </div>
-            ) : surface === "queue" && !error && filteredIssues.length > 0 ? (
+            ) : shownIssues.length > 0 ? (
               <QueueShortcuts position={positionLabel} onSelectAll={selectAllVisible} />
             ) : null}
           </div>
@@ -811,13 +811,7 @@ export function InboxView() {
       {/* Dismissing a selection is the one bulk action that changes what is on
           screen with no undo path; the other bulk actions are reversible by
           selecting the rows again. */}
-      <AlertDialog
-        open={confirmBulkDismiss}
-        onOpenChange={(open) => {
-          setConfirmBulkDismiss(open);
-          setBulkConfirmOpen(open);
-        }}
-      >
+      <AlertDialog open={bulkConfirmOpen && hasBulkTargets} onOpenChange={setBulkConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>

@@ -1,7 +1,7 @@
 /** @module tests/unit/features/inbox/inbox-view */
 /* @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WORST_CASE_ISSUES, WORST_CASE_REPOS } from "@/features/dev-tools/fixtures";
@@ -63,6 +63,9 @@ function renderInbox({ empty = false } = {}) {
       refreshFails = true;
       await act(async () => queryClient.refetchQueries({ queryKey: ["issues"] }));
     },
+    allowRefresh: () => {
+      refreshFails = false;
+    },
   };
 }
 
@@ -121,6 +124,27 @@ describe("Inbox workbench", () => {
 
     await act(async () => fireEvent.keyDown(window, { key: "d" }));
     expect(mutations).not.toHaveBeenCalled();
+  });
+
+  it("cancels an open bulk-dismiss confirmation when a refresh fails", async () => {
+    const { failRefresh, allowRefresh, mutations } = renderInbox();
+    fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Dismiss 1 issue?" });
+    const confirm = within(dialog).getByRole("button", { name: "Dismiss 1 issue" });
+
+    await failRefresh();
+    await screen.findByText("Could not load the queue");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useKeyboardStore.getState().bulkConfirmOpen).toBe(false);
+
+    await act(async () => fireEvent.click(confirm));
+    expect(mutations).not.toHaveBeenCalled();
+
+    allowRefresh();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Dismiss selected" })).toBeDefined();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("opens follow-up details with W while the reading pane is closed", async () => {
