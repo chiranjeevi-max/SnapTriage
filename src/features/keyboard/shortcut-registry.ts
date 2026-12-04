@@ -163,7 +163,7 @@ export const shortcuts: Shortcut[] = [
   { id: "labels", key: "l", category: "triage", description: "Edit labels" },
   { id: "assignees", key: "a", category: "triage", description: "Edit assignees" },
   { id: "snooze", key: "s", category: "triage", description: "Snooze issue" },
-  { id: "presets", key: "t", category: "triage", description: "Apply a preset" },
+  { id: "presets", key: "t", category: "triage", description: "Use a saved decision" },
   {
     id: "follow-up",
     key: "w",
@@ -184,9 +184,9 @@ export const shortcuts: Shortcut[] = [
     key: "P",
     shift: true,
     category: "triage",
-    description: "Push batch changes",
+    description: "Write held changes",
   },
-  { id: "refresh", key: "r", category: "utility", description: "Sync issues" },
+  { id: "refresh", key: "r", category: "utility", description: "Check for new issues" },
   {
     id: "toggle-overlay",
     key: "?",
