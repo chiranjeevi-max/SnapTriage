@@ -20,5 +20,6 @@ export { isEditableElement } from "./is-editable-element";
 export { useKeyboardShortcuts } from "./use-keyboard-shortcuts";
 export { useKeyboardActions } from "./use-keyboard-actions";
 export { ShortcutOverlay } from "./components/shortcut-overlay";
+export { CommandPalette } from "./components/command-palette";
 export { Kbd } from "./components/kbd";
 export { ShortcutGroups, ShortcutList } from "./components/shortcut-list";

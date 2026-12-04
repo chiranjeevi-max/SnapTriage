@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"
+     class="snap-favicon" color="#0F0F0F" role="img" aria-label="SnapTriage">
+  <!-- A tab icon is drawn by the browser chrome, not by a page, so the OS colour
+       scheme is the correct signal here. The page-level brand files use a fixed
+       ink plus an -inverse variant instead. -->
+  <style>@media (prefers-color-scheme: dark) { .snap-favicon { color: #F2F0EE; } }</style>
+  <path d="M12 16h8l16 16h16M12 48h8l16-16" fill="none" stroke="currentColor"
+        stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

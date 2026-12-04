@@ -1,6 +1,12 @@
-# Security Overview
+# Security Policy
 
 SnapTriage handles sensitive access tokens for GitHub and GitLab, as well as triage data.
+
+## Reporting a vulnerability
+
+Use [Report a vulnerability](https://github.com/chiranjeevi-max/SnapTriage/security/advisories/new) to contact the maintainer privately. Include the commit or release, the deployment type, the affected behavior, and steps to reproduce it. Redact access tokens and private issue data.
+
+SnapTriage is in early development. Security fixes land on `main`.
 
 ## Authentication & Tokens
 

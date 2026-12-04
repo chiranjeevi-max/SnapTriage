@@ -1,33 +1,36 @@
-FROM node:24-alpine AS base
-
-# --- Dependencies ---
-FROM base AS deps
+FROM node:26-bookworm-slim AS base
 WORKDIR /app
+RUN groupadd --system --gid 1001 nodejs \
+    && useradd --system --uid 1001 --gid nodejs nextjs \
+    && install -d -o nextjs -g nodejs /app/data
+
+FROM base AS deps
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# --- Build ---
-FROM base AS builder
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS migrator
+COPY drizzle.config.ts ./
+COPY src/lib/db/schema.ts src/lib/db/schema.pg.ts ./src/lib/db/
+COPY drizzle ./drizzle
+COPY drizzle-pg ./drizzle-pg
+USER nextjs
+CMD ["npm", "run", "db:migrate"]
+
+FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN AUTH_SECRET=build-only-unused npm run build
 
-# --- Production ---
 FROM base AS runner
-WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-
-RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
 
 USER nextjs
 EXPOSE 3000

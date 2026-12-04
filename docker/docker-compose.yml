@@ -3,6 +3,9 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "3000:3000"
     env_file:
@@ -10,6 +13,16 @@ services:
     volumes:
       - snaptriage-data:/app/data
     restart: unless-stopped
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: migrator
+    env_file:
+      - ../.env.local
+    volumes:
+      - snaptriage-data:/app/data
 
 volumes:
   snaptriage-data:

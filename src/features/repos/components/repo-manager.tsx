@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,16 +49,32 @@ export function RepoManager() {
     refetch: refetchConnected,
   } = useConnectedRepos();
 
-  const { data: available = [], isFetching: loadingAvailable } = useQuery<AvailableRepo[]>({
+  const {
+    data: available = [],
+    isFetching: loadingAvailable,
+    error: availableError,
+    refetch: refetchAvailable,
+  } = useQuery<AvailableRepo[]>({
     queryKey: ["available-repos", activeProvider],
     queryFn: async () => {
       const fixture = await devAvailableRepos(readDataMode());
       if (fixture) return fixture;
-      return fetch(`/api/repos/available?provider=${activeProvider}`).then((res) =>
-        res.ok ? res.json() : []
-      );
+      const res = await fetch(`/api/repos/available?provider=${activeProvider}`);
+      // A failed request must reject, not resolve to an empty array. The old
+      // `res.ok ? res.json() : []` turned a provider 500 into "your account has
+      // no repositories", which sends the user to check their account instead
+      // of retrying the thing that actually failed.
+      if (!res.ok) {
+        throw new Error(
+          res.status === 401 || res.status === 403
+            ? "Your token cannot list repositories for this provider."
+            : `The provider did not return your repositories (${res.status}).`
+        );
+      }
+      return res.json();
     },
     staleTime: 60_000,
+    retry: false,
   });
 
   function handleTabChange(value: string) {
@@ -219,16 +236,34 @@ export function RepoManager() {
                 </div>
               )}
 
-              {!loadingAvailable && available.length === 0 && (
-                <EmptyState
-                  icon={<Plug className="h-5 w-5" />}
-                  title="No repositories to show"
-                  description={`Your ${activeProvider} account has no repositories SnapTriage can read.`}
+              {!loadingAvailable && availableError && (
+                <ErrorState
+                  kind="recoverable"
+                  title="Could not reach the provider"
+                  description={
+                    availableError instanceof Error
+                      ? availableError.message
+                      : "The request for your repositories failed."
+                  }
+                  action={
+                    <Button size="sm" variant="outline" onClick={() => void refetchAvailable()}>
+                      Try again
+                    </Button>
+                  }
                   className="py-10"
                 />
               )}
 
-              {!loadingAvailable && available.length > 0 && (
+              {!loadingAvailable && !availableError && available.length === 0 && (
+                <EmptyState
+                  icon={<Plug className="h-5 w-5" />}
+                  title="No repositories found"
+                  description={`No ${activeProvider} repositories were returned for this account.`}
+                  className="py-10"
+                />
+              )}
+
+              {!loadingAvailable && !availableError && available.length > 0 && (
                 <div className="max-h-[32rem] divide-y overflow-y-auto border-y">
                   {available.map((repo) => {
                     const isConnected = connectedFullNames.has(repo.fullName);

@@ -66,7 +66,7 @@ export function SyncStatus() {
         </Button>
       </TooltipTrigger>
       <TooltipContent className="flex items-center gap-1.5">
-        <span>Sync issues</span>
+        <span>Check for new issues</span>
         <Kbd>R</Kbd>
       </TooltipContent>
     </Tooltip>

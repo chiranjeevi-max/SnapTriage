@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"
+     role="img" aria-label="SnapTriage">
+  <path d="M12 16h8l16 16h16M12 48h8l16-16" fill="none" stroke="#0F0F0F"
+        stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

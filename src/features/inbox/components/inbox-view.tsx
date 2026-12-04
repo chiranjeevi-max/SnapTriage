@@ -33,6 +33,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/segmented-control";
 import { SelectField } from "@/components/select-field";
+import { Machine } from "@/components/machine";
+import { DensityControl } from "@/features/inbox/components/density-control";
+import { FilterChip } from "@/features/inbox/components/filter-chip";
+import { useDensity } from "@/features/inbox/use-density";
 import { cn } from "@/lib/utils";
 import { IssueList } from "@/features/inbox/components/issue-list";
 import { IssueDetail, type IssueDetailTarget } from "@/features/inbox/components/issue-detail";
@@ -60,7 +64,13 @@ import {
   visibleSelection,
 } from "@/features/triage/selection";
 import { priorityOptions } from "@/features/triage/priority";
-import { useKeyboardStore, useKeyboardShortcuts, ShortcutOverlay, Kbd } from "@/features/keyboard";
+import {
+  useKeyboardStore,
+  useKeyboardShortcuts,
+  CommandPalette,
+  ShortcutOverlay,
+  Kbd,
+} from "@/features/keyboard";
 import {
   LabelPicker,
   AssigneePicker,
@@ -121,10 +131,11 @@ export function resolveDetailTarget(
  * Wires keyboard shortcuts, picker dialogs, and sync status together.
  */
 export function InboxView() {
-  const { data: issues, isLoading } = useIssues();
+  const { data: issues, isLoading, isFetching, error, refetch } = useIssues();
   const [filter, setFilter] = useIssueFilter();
   const [queryText, setQueryText, query] = useIssueQuery();
   const [sort, setSort] = useIssueSort();
+  const density = useDensity();
   const [surface, setSurface] = useState<InboxSurface>("queue");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   /**
@@ -137,7 +148,6 @@ export function InboxView() {
   const [namingView, setNamingView] = useState(false);
   const [viewName, setViewName] = useState("");
   const [savedViewId, setSavedViewId] = useState("");
-  const [confirmBulkDismiss, setConfirmBulkDismiss] = useState(false);
   /**
    * Whether the detail pane owns the screen on a phone.
    *
@@ -178,6 +188,7 @@ export function InboxView() {
   const advanceFromIssueId = useKeyboardStore((state) => state.advanceFromIssueId);
   const clearAdvance = useKeyboardStore((state) => state.clearAdvance);
   const toggleOverlay = useKeyboardStore((state) => state.toggleOverlay);
+  const bulkConfirmOpen = useKeyboardStore((state) => state.bulkConfirmOpen);
   const setBulkConfirmOpen = useKeyboardStore((state) => state.setBulkConfirmOpen);
   const labelPickerOpen = useKeyboardStore((state) => state.labelPickerOpen);
   const setLabelPickerOpen = useKeyboardStore((state) => state.setLabelPickerOpen);
@@ -199,14 +210,13 @@ export function InboxView() {
   // reply composer, and unmounting it to show the queue would throw away text
   // mid-debounce. `surface` is additive on top of the queue, so coming back
   // restores the same selection.
-  const shownIssues = surface === "queue" ? filteredIssues : NO_ISSUES;
+  const queueAvailable = surface === "queue" && !error;
+  const shownIssues = queueAvailable ? filteredIssues : NO_ISSUES;
 
-  // Keep issueCount in sync with the list the keyboard is actually navigating.
-  // `null` on the follow-up surface: it is not the queue, so the preserved queue
-  // selection must survive a visit there unchanged.
+  // Freeze the cursor while the queue is hidden, then resume on the same row.
   useEffect(() => {
-    setIssueCount(surface === "queue" ? filteredIssues.length : null);
-  }, [surface, filteredIssues.length, setIssueCount]);
+    setIssueCount(queueAvailable ? shownIssues.length : null);
+  }, [queueAvailable, shownIssues.length, setIssueCount]);
 
   // A triage action that removed its row already left the next issue under the
   // selection; moving would skip it. A row that stayed (a dismissal under All)
@@ -264,12 +274,9 @@ export function InboxView() {
         : "Select a row in the queue to read it here.";
 
   const selectAllVisible = useCallback(() => {
-    // The follow-up surface shows no queue rows, so there is nothing to select
-    // there. Allowing it would expose the bulk bar and let its actions mutate
-    // issues the user cannot see.
-    if (surface !== "queue") return;
-    setSelectedIds((previous) => toggleSelectAll(previous, filteredIssues));
-  }, [surface, filteredIssues]);
+    if (shownIssues.length === 0) return;
+    setSelectedIds((previous) => toggleSelectAll(previous, shownIssues));
+  }, [shownIssues]);
 
   // Passed to the keyboard dispatcher rather than routed through the store: the
   // selection is view state, and this closes over the list that is on screen.
@@ -288,25 +295,31 @@ export function InboxView() {
       // The queue is the only surface where the cursor names a visible row, and
       // a pinned follow-up has no visible row at all: it may share the queue
       // surface, but `z` there would reverse an unrelated action.
-      undoAllowed: surface === "queue" && pinnedIssue === null,
+      undoAllowed: surface === "queue" && !error && pinnedIssue === null,
     }),
-    [toggleSelected, selectAllVisible, setDetailOpen, surface, pinnedIssue]
+    [toggleSelected, selectAllVisible, setDetailOpen, surface, pinnedIssue, error]
   );
 
   const visibleSelectedIds = useMemo(
-    () => visibleSelection(selectedIds, filteredIssues),
-    [selectedIds, filteredIssues]
+    () => visibleSelection(selectedIds, shownIssues),
+    [selectedIds, shownIssues]
   );
-  const allVisibleSelected =
-    filteredIssues.length > 0 && visibleSelectedIds.length === filteredIssues.length;
+  const hasBulkTargets = visibleSelectedIds.length > 0;
+  const allVisibleSelected = hasBulkTargets && visibleSelectedIds.length === shownIssues.length;
   const selectedPreview = useMemo(
     () =>
-      filteredIssues
+      shownIssues
         .filter((issue) => selectedIds.has(issue.id))
         .slice(0, 3)
         .map((issue) => issue.title),
-    [filteredIssues, selectedIds]
+    [shownIssues, selectedIds]
   );
+
+  // Cancel a pending confirmation when its targets disappear so it cannot
+  // reopen on retry or keep keyboard shortcuts blocked.
+  useEffect(() => {
+    if (bulkConfirmOpen && !hasBulkTargets) setBulkConfirmOpen(false);
+  }, [bulkConfirmOpen, hasBulkTargets, setBulkConfirmOpen]);
 
   const runBulk = useCallback(
     (payload: Parameters<typeof bulkTriage.mutate>[0]["payload"]) => {
@@ -324,7 +337,7 @@ export function InboxView() {
   // follow-ups are up, because it holds the reply composer and swapping in an
   // empty state would discard text that has not been saved yet. The keyboard is
   // told about the empty list separately, so the shortcuts still do nothing.
-  const queueIssue = selectedIndex >= 0 ? (filteredIssues[selectedIndex] ?? null) : null;
+  const queueIssue = selectedIndex >= 0 && !error ? (filteredIssues[selectedIndex] ?? null) : null;
   /**
    * The entry the pane shows. A pinned follow-up is mapped to the pane's shape
    * here rather than carried as two unions through every prop: `FollowUpEntry`
@@ -351,7 +364,7 @@ export function InboxView() {
     if (nextIndex !== null && nextIndex !== selectedIndex) setSelectedIndex(nextIndex);
   }, [filteredIssues, selectedIndex, setSelectedIndex]);
 
-  useKeyboardShortcuts(shownIssues, keyboardOptions);
+  const executeShortcut = useKeyboardShortcuts(shownIssues, keyboardOptions);
 
   const handleSelect = useCallback(
     (issue: { id: string }) => {
@@ -366,31 +379,11 @@ export function InboxView() {
     [filteredIssues, setSelectedIndex, setDetailOpen]
   );
 
-  /**
-   * Opens one follow-up row in the detail pane.
-   *
-   * A follow-up can point at an issue the current filter hides, and the detail
-   * pane indexes into `filteredIssues`, so switching back to the queue without
-   * a filter change would select a different row or none. The filter is reset to
-   * `all` so the row the user clicked is the row that gets rendered.
-   */
-  /**
-   * Open a follow-up entry in the detail pane.
-   *
-   * `useIssues` asks the server for `state=open`, so a closed issue is never in
-   * the queue and cannot be selected by index. Waiting can be armed on a closed
-   * issue and the follow-up queue lists it, so the entry itself becomes the
-   * pane's source: `IssueDetail` fetches by id, and a closed issue resolves
-   * through that even though it has no row in the list.
-   */
+  // The queue opens with the All filter. If the queue is unavailable or the
+  // entry has no row in the search results, the pane fetches the issue by ID.
   const handleOpenFollowUp = useCallback(
     (entry: FollowUpEntry) => {
-      // The index must come from the list the keyboard actually navigates, which
-      // is the searched and sorted one, and with the filter forced to `all` below.
-      // Searching the raw queue pointed at a different row whenever a query or a
-      // non-default sort was active, or found nothing at all.
-      const targetList = filterIssues(sortIssues(filterByQuery(issueList, query), sort), "all");
-      const idx = targetList.findIndex((issue) => issue.id === entry.issueId);
+      const idx = error ? -1 : sortedIssues.findIndex((issue) => issue.id === entry.issueId);
       setPinnedIssue(idx >= 0 ? null : entry);
       setSurface("queue");
       setFilter("all");
@@ -398,7 +391,7 @@ export function InboxView() {
       setDetailOpen(true);
       setMobileDetailOpen(true);
     },
-    [issueList, query, sort, setFilter, setSelectedIndex, setDetailOpen]
+    [error, sortedIssues, setFilter, setSelectedIndex, setDetailOpen]
   );
 
   /** Saves the current filter as a named view and closes the name field. */
@@ -410,23 +403,64 @@ export function InboxView() {
     saveCurrentView.mutate({ name, filter });
   }
 
+  /**
+   * Whether the queue carries any narrowing at all.
+   *
+   * The filter bar exists only when this is true. On a first run or an empty
+   * queue every narrowing control is inert, so none of them is rendered.
+   */
+  const narrowed = surface === "queue" && (filter !== "all" || queryText.trim().length > 0);
+  const hasRepositories = (connectedRepos?.length ?? 0) > 0;
+  const queueIsEmpty = !isLoading && filteredIssues.length === 0;
+  /**
+   * Where the cursor sits, in the user's terms.
+   *
+   * The one thing the footer carries that cannot live anywhere else: how far
+   * through the queue this burst has reached. The key list moved to the
+   * palette and the overlay, because a permanent list of six keys was the
+   * third copy of the same reference.
+   */
+  const positionLabel =
+    selectedIndex >= 0 && filteredIssues.length > 0
+      ? `${selectedIndex + 1} of ${filteredIssues.length}`
+      : null;
+  /**
+   * An empty queue owns the whole content width.
+   *
+   * There is nothing to read, so a reading pane can only repeat the queue's
+   * apology on the other half of the screen. Collapsing it is a structural
+   * rule, not a copy change.
+   */
+  const showReadingPane =
+    (detailOpen && currentIssue !== null) || surface !== "queue" || (!error && !queueIsEmpty);
+
   return (
     <div
       className={cn(
         "triage-inbox flex h-full min-h-0 flex-col",
         currentIssue && detailOpen && mobileDetailOpen && "has-selection"
       )}
+      data-density={density}
+      // The dev fixture chip docks to the top-right; this hides it once a phone
+      // is reading an issue, where the chip would sit on the composer.
+      data-detail-open={currentIssue && detailOpen && mobileDetailOpen ? "true" : "false"}
     >
-      {/* Toolbar */}
-      <div className="inbox-toolbar flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-6 py-4">
-        <div className="inbox-heading flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="mr-1 shrink-0 text-xl font-semibold tracking-tight">Inbox</h1>
+      {/* Toolbar: one row of identity plus the controls that can act. */}
+      <div className="inbox-toolbar">
+        <div className="flex min-w-0 shrink-0 items-center gap-3">
+          <h1 className="shrink-0 text-xl font-semibold tracking-tight">Inbox</h1>
           {issues && surface === "queue" && (
-            <span className="hidden shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground sm:inline">
+            <Machine
+              className={cn(
+                "hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:inline",
+                isFetching && "opacity-60"
+              )}
+              aria-live="polite"
+            >
               {filteredIssues.length === issues.length
                 ? `${issues.length} issue${issues.length === 1 ? "" : "s"}`
                 : `${filteredIssues.length} of ${issues.length}`}
-            </span>
+            </Machine>
           )}
           {/* The surface switch belongs with the page identity, not with the
               narrowing controls: Queue and Follow-ups are two lists of the same
@@ -446,16 +480,13 @@ export function InboxView() {
             }}
           />
         </div>
-        <div
-          className="inbox-controls flex min-w-0 flex-wrap items-center gap-2"
-          role="toolbar"
-          aria-label="Inbox controls"
-        >
+
+        <div className="inbox-controls" role="toolbar" aria-label="Inbox controls">
           {/* The queue filters and the follow-up list are alternatives, not
               layers: a follow-up row can be dismissed, snoozed, or closed, so
               applying the queue's filter to it would hide the rows the queue
               exists to surface. The controls hide rather than sit inert. */}
-          {surface === "queue" ? (
+          {surface === "queue" && (narrowed || !queueIsEmpty) ? (
             <>
               <span id="issue-search-help" className="sr-only">
                 Narrow the queue by label, author, or issue number. Use label:bug, author:nadia, or
@@ -469,12 +500,13 @@ export function InboxView() {
                 title="Filter by label, author, or issue number: label:bug, author:nadia, #123"
                 value={queryText}
                 onChange={(event) => setQueryText(event.target.value)}
-                className="inbox-search h-9 w-full min-w-[12rem] max-w-[20rem] flex-1 text-sm"
+                className="inbox-search h-8 text-sm"
               />
               <SelectField
                 aria-label="Sort issues"
                 value={sort}
                 onChange={(event) => setSort(event.target.value as IssueSort)}
+                className="h-8"
               >
                 {ISSUE_SORTS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -490,6 +522,7 @@ export function InboxView() {
                   setSavedViewId("");
                   clearSelection();
                 }}
+                className="h-8"
               >
                 {ISSUE_FILTERS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -498,11 +531,11 @@ export function InboxView() {
                 ))}
               </SelectField>
               {savedViews && savedViews.length > 0 && (
-                <div className="hidden sm:block">
+                <div className="hidden xl:block">
                   <SelectField
-                    aria-label="Saved views"
+                    aria-label="Saved filters"
                     value={savedViewId}
-                    className="w-full max-w-[9rem] xl:max-w-[12rem]"
+                    className="h-8 max-w-[9rem]"
                     onChange={(event) => {
                       const id = event.target.value;
                       setSavedViewId(id);
@@ -513,7 +546,7 @@ export function InboxView() {
                       }
                     }}
                   >
-                    <option value="">Saved views</option>
+                    <option value="">Saved filters</option>
                     {savedViews.map((view) => (
                       <option key={view.id} value={view.id}>
                         {view.name}
@@ -522,54 +555,91 @@ export function InboxView() {
                   </SelectField>
                 </div>
               )}
+              {namingView ? (
+                <input
+                  autoFocus
+                  value={viewName}
+                  aria-label="Name this filter"
+                  placeholder="Name this filter"
+                  onChange={(event) => setViewName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitViewName();
+                    }
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setNamingView(false);
+                      setViewName("");
+                    }
+                  }}
+                  className="h-8 min-w-0 w-full max-w-40 rounded-md border border-input bg-card px-2 text-xs placeholder:text-muted-foreground focus-visible:outline-none sm:w-40"
+                />
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden h-8 w-8 shrink-0 px-0 text-muted-foreground lg:inline-flex"
+                  title="Save the current filter"
+                  aria-label="Save the current filter"
+                  onClick={() => {
+                    setViewName("");
+                    setNamingView(true);
+                  }}
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </>
           ) : null}
-          {surface === "queue" &&
-            (namingView ? (
-              <input
-                autoFocus
-                value={viewName}
-                aria-label="Name this view"
-                placeholder="Name this view"
-                onChange={(event) => setViewName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commitViewName();
-                  }
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    setNamingView(false);
-                    setViewName("");
-                  }
-                }}
-                className="h-9 min-w-0 max-w-full w-full sm:w-44 rounded-md border border-input bg-background px-2 text-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none"
-              />
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden h-9 w-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground sm:inline-flex xl:w-auto"
-                title="Save the current filter as a view"
-                onClick={() => {
-                  setViewName("");
-                  setNamingView(true);
-                }}
-              >
-                <BookmarkPlus className="h-3.5 w-3.5" />
-                <span className="sr-only xl:not-sr-only">Save view</span>
-              </Button>
-            ))}
-        </div>
 
-        <div className="inbox-sync">
-          <SyncStatus />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* Density is a property of the queue, so it appears only when
+                there is a queue to set it for. */}
+            {!queueIsEmpty && <DensityControl />}
+            <SyncStatus />
+          </div>
         </div>
       </div>
 
-      {/* Split pane */}
+      {/* The filter bar appears only when it carries state, and each chip is
+          removable. This is what keeps an empty or caught-up queue free of
+          controls that cannot act on anything. */}
+      {narrowed && (
+        <div className="filter-bar" role="group" aria-label="Active filters">
+          <span className="shrink-0 text-muted-foreground">Narrowed by</span>
+          {queryText.trim() && (
+            <FilterChip
+              label={`Search “${queryText.trim()}”`}
+              onRemove={() => setQueryText("")}
+              removeLabel="Clear search"
+            />
+          )}
+          {filter !== "all" && (
+            <FilterChip
+              label={activeFilterLabel}
+              onRemove={() => {
+                setFilter("all");
+                setSavedViewId("");
+              }}
+              removeLabel={`Clear the ${activeFilterLabel} filter`}
+            />
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs text-muted-foreground"
+            onClick={clearNarrowing}
+          >
+            Clear all
+          </Button>
+        </div>
+      )}
+
+      {/* Split pane. An empty queue has no reading pane, so the list owns the
+          content width instead of two panes repeating the same absence. */}
       <ResizablePanelGroup orientation="horizontal" className="triage-panels min-h-0 flex-1">
-        <ResizablePanel defaultSize="42%" minSize="28%">
+        <ResizablePanel defaultSize={showReadingPane ? "42%" : "100%"} minSize="28%">
           <div className="flex h-full min-h-0 flex-col">
             <div className="min-h-0 flex-1">
               {surface === "queue" ? (
@@ -583,12 +653,15 @@ export function InboxView() {
                   repoNames={repoNames}
                   narrowedBy={narrowedBy}
                   onClearNarrowing={clearNarrowing}
+                  error={error}
+                  onRetry={() => void refetch()}
+                  hasRepositories={hasRepositories}
                 />
               ) : (
                 <FollowUpView onOpenIssue={handleOpenFollowUp} />
               )}
             </div>
-            {surface === "queue" && visibleSelectedIds.length > 0 ? (
+            {hasBulkTargets ? (
               // The bulk bar belongs to the queue, not the page toolbar. Here it
               // replaces the shortcut footer for one row instead of growing the
               // toolbar and pushing the whole split pane down mid-task.
@@ -622,10 +695,7 @@ export function InboxView() {
                     size="sm"
                     className="h-8 shrink-0 px-2 text-xs"
                     disabled={bulkTriage.isPending}
-                    onClick={() => {
-                      setConfirmBulkDismiss(true);
-                      setBulkConfirmOpen(true);
-                    }}
+                    onClick={() => setBulkConfirmOpen(true)}
                   >
                     Dismiss selected
                   </Button>
@@ -665,31 +735,36 @@ export function InboxView() {
                   </Button>
                 </div>
               </div>
-            ) : surface === "queue" && filteredIssues.length > 0 ? (
-              <QueueShortcuts onSelectAll={selectAllVisible} />
+            ) : shownIssues.length > 0 ? (
+              <QueueShortcuts position={positionLabel} onSelectAll={selectAllVisible} />
             ) : null}
           </div>
         </ResizablePanel>
-        <ResizableHandle withHandle />
-        <ResizablePanel defaultSize="58%" minSize="32%">
-          <IssueDetail
-            issue={detailOpen ? currentIssue : null}
-            repoNames={repoNames}
-            emptyTitle={detailOpen ? "No issue selected" : "Details closed"}
-            emptyDescription={detailEmptyDescription}
-            triagePaused={surface === "follow-ups"}
-            // A pinned follow-up is not a queue row, so the keyboard dispatcher
-            // has no current issue and `c` cannot fire for it.
-            shortcutTarget={currentIssue !== null && currentIssue === queueIssue}
-            onClose={() => {
-              // Closing the pane no longer clears the cursor: the row stays
-              // selected and the next j/k moves from it.
-              setPinnedIssue(null);
-              setDetailOpen(false);
-              setMobileDetailOpen(false);
-            }}
-          />
-        </ResizablePanel>
+        {showReadingPane && (
+          <>
+            <ResizableHandle withHandle />
+            <ResizablePanel defaultSize="58%" minSize="32%">
+              <IssueDetail
+                issue={detailOpen ? currentIssue : null}
+                shortcutIssue={surface === "queue" ? queueIssue : null}
+                repoNames={repoNames}
+                emptyTitle={detailOpen ? "No issue selected" : "Details closed"}
+                emptyDescription={detailEmptyDescription}
+                triagePaused={surface === "follow-ups"}
+                // A pinned follow-up is not a queue row, so the keyboard dispatcher
+                // has no current issue and `c` cannot fire for it.
+                shortcutTarget={currentIssue !== null && currentIssue === queueIssue}
+                onClose={() => {
+                  // Closing the pane no longer clears the cursor: the row stays
+                  // selected and the next j/k moves from it.
+                  setPinnedIssue(null);
+                  setDetailOpen(false);
+                  setMobileDetailOpen(false);
+                }}
+              />
+            </ResizablePanel>
+          </>
+        )}
       </ResizablePanelGroup>
 
       {/* The follow-up list owns the whole pane on phones. `has-selection` hides
@@ -715,13 +790,7 @@ export function InboxView() {
       {/* Dismissing a selection is the one bulk action that changes what is on
           screen with no undo path; the other bulk actions are reversible by
           selecting the rows again. */}
-      <AlertDialog
-        open={confirmBulkDismiss}
-        onOpenChange={(open) => {
-          setConfirmBulkDismiss(open);
-          setBulkConfirmOpen(open);
-        }}
-      >
+      <AlertDialog open={bulkConfirmOpen && hasBulkTargets} onOpenChange={setBulkConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -756,6 +825,7 @@ export function InboxView() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <CommandPalette onCommand={executeShortcut} />
       <ShortcutOverlay />
     </div>
   );

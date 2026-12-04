@@ -90,7 +90,11 @@ export function useIssues(repoId?: string, state: string = "open") {
       const fixture = await devIssues(readDataMode());
       if (fixture) return fixture;
       const res = await fetch(`/api/issues?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch issues");
+      if (!res.ok) {
+        // The status travels with the message so the queue can tell a provider
+        // failure from a network failure and say which one it was.
+        throw new Error(`Could not load the queue (${res.status})`);
+      }
       return res.json();
     },
     refetchInterval: POLL_INTERVAL,

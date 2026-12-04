@@ -27,6 +27,14 @@ interface KeyboardState {
    */
   detailOpen: boolean;
   overlayOpen: boolean;
+  /**
+   * Whether the command palette is open.
+   *
+   * The palette is the one surface opened by a modifier chord. It is a flag
+   * here rather than local state so the triage actions, which live in the
+   * inbox, can run from a command inside it.
+   */
+  paletteOpen: boolean;
   labelPickerOpen: boolean;
   assigneePickerOpen: boolean;
   snoozePickerOpen: boolean;
@@ -69,6 +77,7 @@ interface KeyboardState {
   moveSelection: (delta: number, options?: { openDetail?: boolean }) => void;
   setDetailOpen: (open: boolean) => void;
   toggleOverlay: () => void;
+  setPaletteOpen: (open: boolean) => void;
   setLabelPickerOpen: (open: boolean) => void;
   setAssigneePickerOpen: (open: boolean) => void;
   setSnoozePickerOpen: (open: boolean) => void;
@@ -88,6 +97,7 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
   issueCount: 0,
   detailOpen: true,
   overlayOpen: false,
+  paletteOpen: false,
   labelPickerOpen: false,
   assigneePickerOpen: false,
   snoozePickerOpen: false,
@@ -130,6 +140,7 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
     }),
 
   toggleOverlay: () => set((state) => ({ overlayOpen: !state.overlayOpen })),
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
 
   setLabelPickerOpen: (open) => set({ labelPickerOpen: open }),
   setAssigneePickerOpen: (open) => set({ assigneePickerOpen: open }),
@@ -167,6 +178,7 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
       issueCount: 0,
       detailOpen: true,
       overlayOpen: false,
+      paletteOpen: false,
       labelPickerOpen: false,
       assigneePickerOpen: false,
       snoozePickerOpen: false,

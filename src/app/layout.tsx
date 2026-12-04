@@ -33,6 +33,9 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "SnapTriage",
   description: "Keyboard-driven inbox for triaging GitHub & GitLab issues at speed",
+  icons: {
+    icon: { url: "/assets/favicon.svg", type: "image/svg+xml", sizes: "any" },
+  },
   openGraph: {
     title: "SnapTriage",
     description: "Keyboard-driven inbox for triaging GitHub & GitLab issues at speed",

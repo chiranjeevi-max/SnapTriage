@@ -70,6 +70,22 @@ describe("Discussion", () => {
     vi.clearAllMocks();
   });
 
+  it("wraps comment tables while preserving their table semantics", async () => {
+    global.fetch = vi.fn(async () =>
+      json({
+        comments: [comment({ body: "| Provider | Status |\n| --- | --- |\n| GitHub | Ready |" })],
+        olderCursor: null,
+        supported: true,
+      })
+    ) as unknown as typeof fetch;
+
+    renderDiscussion();
+
+    const table = await screen.findByRole("table");
+    expect(table.parentElement?.classList.contains("issue-table-scroll")).toBe(true);
+    expect(within(table).getByRole("columnheader", { name: "Provider" })).toBeDefined();
+  });
+
   it("renders a thread oldest first with every author and body", async () => {
     const page: CommentsPage = {
       comments: [

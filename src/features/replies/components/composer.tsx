@@ -490,7 +490,12 @@ export function Composer({ issue, className }: ComposerProps) {
 
   /** The one irreversible control, shared by the collapsed and full layouts. */
   const sendControl = unconfirmed ? (
-    <Button asChild variant="outline" size="sm" className="h-9 shrink-0 gap-1.5 px-3 text-xs">
+    <Button
+      asChild
+      variant="outline"
+      size="sm"
+      className="h-11 shrink-0 gap-1.5 px-3 text-xs sm:h-9"
+    >
       <a href={issue.url} target="_blank" rel="noopener noreferrer">
         <ExternalLink className="h-3.5 w-3.5" />
         Check the issue
@@ -501,12 +506,15 @@ export function Composer({ issue, className }: ComposerProps) {
       <TooltipTrigger asChild>
         <Button
           size="sm"
-          className="h-9 shrink-0 gap-1.5 px-3 text-xs"
+          // 44px on a phone, where Send is the only irreversible control and a
+          // thumb cannot afford to miss it. 36px once a pointer is precise.
+          className="h-11 shrink-0 gap-1.5 px-3 text-xs sm:h-9"
+          aria-label={sending ? "Sending…" : "Send"}
           disabled={!canSend(sendState, text) || over || sendBlocked}
           onClick={handleSend}
         >
           <Send className="h-3.5 w-3.5" />
-          {sending ? "Sending…" : "Send"}
+          <span className="hidden sm:inline">{sending ? "Sending…" : "Send"}</span>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top">Post this reply. It cannot be undone. ⌘↵ or Ctrl↵</TooltipContent>
@@ -528,7 +536,11 @@ export function Composer({ issue, className }: ComposerProps) {
     <section
       ref={sectionRef}
       aria-label="Reply composer"
-      className={cn("shrink-0 border-t bg-card", showEditor ? "px-6 py-4" : "px-6 py-2", className)}
+      className={cn(
+        "composer-dock shrink-0 border-t bg-card",
+        showEditor ? "px-4 py-3 sm:px-6 sm:py-4" : "px-4 py-2 sm:px-6",
+        className
+      )}
     >
       {posted && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-dashed px-3 py-2">
@@ -694,15 +706,13 @@ export function Composer({ issue, className }: ComposerProps) {
             }
           }}
           placeholder={
-            showEditor
-              ? "Write a reply. This posts publicly to the issue."
-              : "Write a reply… posts publicly to the issue."
+            showEditor ? "Write a reply. This posts publicly to the issue." : "Write a reply…"
           }
           className={cn(
-            "min-w-0 rounded-md border border-input bg-background px-3 text-sm [overflow-wrap:anywhere] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none disabled:opacity-60",
+            "min-w-0 rounded-md border border-input bg-background px-3 text-sm [overflow-wrap:anywhere] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-60",
             showEditor
-              ? "mt-1.5 min-h-[5.5rem] w-full resize-y py-2"
-              : "h-9 min-h-9 flex-1 resize-none py-1.5"
+              ? "mt-1.5 min-h-[5.5rem] max-h-[40dvh] w-full resize-y py-2"
+              : "h-11 min-h-11 flex-1 resize-none py-2.5 sm:h-9 sm:min-h-9 sm:py-1.5"
           )}
         />
 
@@ -753,7 +763,7 @@ export function Composer({ issue, className }: ComposerProps) {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 shrink-0"
+              className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
               aria-label="Saved replies"
               onClick={() => {
                 setPicked(null);

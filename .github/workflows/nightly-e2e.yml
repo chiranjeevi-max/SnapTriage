@@ -19,6 +19,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: mkdir -p data && npm run db:migrate
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         env:

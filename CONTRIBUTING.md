@@ -1,46 +1,22 @@
 # Contributing to SnapTriage
 
-Thanks for your interest in contributing to SnapTriage!
-
 ## Development Setup
 
-1. **Clone the repository**
+Follow the [quick start](README.md#quick-start) to install dependencies, configure
+`.env.local`, and migrate the local database.
 
-   ```bash
-   git clone https://github.com/chiranjeevi-max/SnapTriage.git
-   cd SnapTriage
-   ```
+Run the checks before opening a pull request.
 
-2. **Install dependencies**
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
-   ```bash
-   npm ci
-   ```
-
-3. **Set up environment variables**
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-   Fill in the required values (see `.env.example` for documentation).
-
-4. **Run the development server**
-
-   ```bash
-   npm run dev
-   ```
-
-5. **Run the checks**
-
-   ```bash
-   npm run format:check  # Prettier, including markdown
-   npm run lint          # ESLint
-   npm run typecheck     # TypeScript
-   npm test              # Unit tests (Vitest)
-   ```
-
-   That is the order CI runs them in. `npm run build` needs `AUTH_SECRET` set to any value.
+The build reads `AUTH_SECRET` from the environment or `.env.local`. CI also
+regenerates both sets of database migrations and checks them for drift.
 
 ## Project Structure
 
@@ -72,7 +48,7 @@ src/
 
 - Create a feature branch from `main`
 - Write tests for new functionality
-- Ensure all checks pass (`npm run lint && npm run typecheck && npm test && npm run build`)
+- Run the checks above.
 - Fill out the PR template
 - Keep PRs focused and reasonably sized
 
@@ -103,6 +79,15 @@ Before changing the sync, reply, or follow-up code, read the invariants at the t
 
 - Use the [Bug Report](.github/ISSUE_TEMPLATE/bug_report.md) template for bugs
 - Use the [Feature Request](.github/ISSUE_TEMPLATE/feature_request.md) template for ideas
+- Use [Discussions](https://github.com/chiranjeevi-max/SnapTriage/discussions) for setup and usage questions.
+- Follow the [security policy](docs/security.md#reporting-a-vulnerability) for vulnerabilities.
+
+## Releases
+
+Before tagging a release, check sign-in and the first sync against a test repository.
+Include setup changes and any upgrade or migration steps in the release notes.
+The release workflow checks that a fresh Docker install can migrate SQLite and serve
+the sign-in page before it publishes the release.
 
 ## License
 
