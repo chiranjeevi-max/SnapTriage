@@ -210,14 +210,13 @@ export function InboxView() {
   // reply composer, and unmounting it to show the queue would throw away text
   // mid-debounce. `surface` is additive on top of the queue, so coming back
   // restores the same selection.
-  const shownIssues = surface === "queue" && !error ? filteredIssues : NO_ISSUES;
+  const queueAvailable = surface === "queue" && !error;
+  const shownIssues = queueAvailable ? filteredIssues : NO_ISSUES;
 
-  // Keep issueCount in sync with the list the keyboard is actually navigating.
-  // `null` on the follow-up surface: it is not the queue, so the preserved queue
-  // selection must survive a visit there unchanged.
+  // Freeze the cursor while the queue is hidden, then resume on the same row.
   useEffect(() => {
-    setIssueCount(surface === "queue" ? filteredIssues.length : null);
-  }, [surface, filteredIssues.length, setIssueCount]);
+    setIssueCount(queueAvailable ? shownIssues.length : null);
+  }, [queueAvailable, shownIssues.length, setIssueCount]);
 
   // A triage action that removed its row already left the next issue under the
   // selection; moving would skip it. A row that stayed (a dismissal under All)
@@ -380,31 +379,11 @@ export function InboxView() {
     [filteredIssues, setSelectedIndex, setDetailOpen]
   );
 
-  /**
-   * Opens one follow-up row in the detail pane.
-   *
-   * A follow-up can point at an issue the current filter hides, and the detail
-   * pane indexes into `filteredIssues`, so switching back to the queue without
-   * a filter change would select a different row or none. The filter is reset to
-   * `all` so the row the user clicked is the row that gets rendered.
-   */
-  /**
-   * Open a follow-up entry in the detail pane.
-   *
-   * `useIssues` asks the server for `state=open`, so a closed issue is never in
-   * the queue and cannot be selected by index. Waiting can be armed on a closed
-   * issue and the follow-up queue lists it, so the entry itself becomes the
-   * pane's source: `IssueDetail` fetches by id, and a closed issue resolves
-   * through that even though it has no row in the list.
-   */
+  // The queue opens with the All filter. If the queue is unavailable or the
+  // entry has no row in the search results, the pane fetches the issue by ID.
   const handleOpenFollowUp = useCallback(
     (entry: FollowUpEntry) => {
-      // The index must come from the list the keyboard actually navigates, which
-      // is the searched and sorted one, and with the filter forced to `all` below.
-      // Searching the raw queue pointed at a different row whenever a query or a
-      // non-default sort was active, or found nothing at all.
-      const targetList = filterIssues(sortIssues(filterByQuery(issueList, query), sort), "all");
-      const idx = targetList.findIndex((issue) => issue.id === entry.issueId);
+      const idx = error ? -1 : sortedIssues.findIndex((issue) => issue.id === entry.issueId);
       setPinnedIssue(idx >= 0 ? null : entry);
       setSurface("queue");
       setFilter("all");
@@ -412,7 +391,7 @@ export function InboxView() {
       setDetailOpen(true);
       setMobileDetailOpen(true);
     },
-    [issueList, query, sort, setFilter, setSelectedIndex, setDetailOpen]
+    [error, sortedIssues, setFilter, setSelectedIndex, setDetailOpen]
   );
 
   /** Saves the current filter as a named view and closes the name field. */

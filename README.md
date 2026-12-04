@@ -3,6 +3,7 @@
 ![Review, prioritize, and reply without leaving the queue.](docs/assets/readme-hero.svg)
 
 [![CI](https://github.com/chiranjeevi-max/snaptriage/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chiranjeevi-max/snaptriage/actions/workflows/ci.yml)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 SnapTriage is a self-hosted, keyboard-first inbox for GitHub and GitLab issues. Connect the repositories you maintain, then review, prioritize, and reply from one queue. Each account has its own inbox, even when several people share a deployment.
 

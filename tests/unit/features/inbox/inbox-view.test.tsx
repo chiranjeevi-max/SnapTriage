@@ -23,7 +23,7 @@ const followUp = {
   due: true,
 };
 
-function renderInbox({ empty = false } = {}) {
+function renderInbox({ queue = [issue] } = {}) {
   let refreshFails = false;
   const mutations = vi.fn();
   vi.stubGlobal(
@@ -32,14 +32,14 @@ function renderInbox({ empty = false } = {}) {
       const path = String(input);
       if (init?.method && init.method !== "GET") mutations(path, init);
       if (path.startsWith("/api/issues?")) {
-        return refreshFails
-          ? Response.json(null, { status: 503 })
-          : Response.json(empty ? [] : [issue]);
+        return refreshFails ? Response.json(null, { status: 503 }) : Response.json(queue);
       }
       if (path === "/api/repos") return Response.json(WORST_CASE_REPOS);
       if (path === "/api/follow-ups")
         return Response.json({ entries: [followUp], checkedAt: null });
       if (path === `/api/issues/${issue.id}`) return Response.json(issue);
+      const queueIssue = queue.find((entry) => path === `/api/issues/${entry.id}`);
+      if (queueIssue) return Response.json(queueIssue);
       if (path.endsWith("/draft")) return Response.json(null);
       if (path.includes("/comments?")) {
         return Response.json({ comments: [], olderCursor: null, supported: true });
@@ -107,11 +107,54 @@ describe("Inbox workbench", () => {
   });
 
   it("opens a pinned follow-up when no open issues are in the queue", async () => {
-    renderInbox({ empty: true });
+    renderInbox({ queue: [] });
     fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
     fireEvent.click(await screen.findByRole("button", { name: issue.title }));
 
     expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
+  });
+
+  it("opens a follow-up for a cached row when the queue refresh fails", async () => {
+    const { failRefresh, allowRefresh, mutations } = renderInbox();
+    await screen.findByRole("heading", { name: issue.title });
+    await failRefresh();
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: issue.title }));
+
+    expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
+    await act(async () => fireEvent.keyDown(window, { key: "d" }));
+    expect(mutations).not.toHaveBeenCalledWith(
+      `/api/issues/${issue.id}`,
+      expect.objectContaining({ method: "PATCH" })
+    );
+
+    allowRefresh();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("button", { name: "Select all" });
+    expect(screen.getByRole("heading", { name: issue.title })).toBeDefined();
+  });
+
+  it("keeps the queue cursor in place during a failed refresh", async () => {
+    const secondIssue = {
+      ...issue,
+      id: "worst-2",
+      number: issue.number + 1,
+      title: "Second issue",
+    };
+    const { failRefresh, allowRefresh } = renderInbox({ queue: [issue, secondIssue] });
+    await screen.findByRole("heading", { name: issue.title });
+    await failRefresh();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    fireEvent.keyDown(window, { key: "j" });
+    expect(useKeyboardStore.getState().selectedIndex).toBe(0);
+
+    allowRefresh();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
+    fireEvent.keyDown(window, { key: "j" });
+    expect(await screen.findByRole("heading", { name: secondIssue.title })).toBeDefined();
   });
 
   it("ignores row shortcuts after a failed refresh hides cached rows", async () => {
