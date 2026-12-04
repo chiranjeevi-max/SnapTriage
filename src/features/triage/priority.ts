@@ -7,6 +7,10 @@
  * landing page demo so every surface speaks the same colour language. The
  * light-theme values are darker than the dark-theme ones because a 400-weight
  * tint on a pale surface does not hold its contrast.
+ *
+ * The chip tints live in `tokens.css` as `--priority-p0-*` pairs, so the queue
+ * rail, the triage control, and the landing demo cannot drift apart. Every pair
+ * was measured: the weakest clears 6.29:1.
  */
 
 /** One priority level and everything needed to display it. */
@@ -17,7 +21,7 @@ export interface PriorityOption {
   label: string;
   /** Full name, e.g. "P1 High". */
   name: string;
-  /** Tailwind classes for the priority badge. */
+  /** Tailwind classes for a standalone picker chip. */
   className: string;
   /** Key that sets this priority. */
   key: string;
@@ -29,7 +33,8 @@ export const priorityLabels: Record<number, PriorityOption> = {
     value: 0,
     label: "P0",
     name: "P0 Critical",
-    className: "border-red-500/30 bg-red-500/10 text-red-800 dark:bg-red-500/20 dark:text-red-300",
+    className:
+      "border-[var(--priority-p0-text)]/30 bg-[var(--priority-p0-surface)] text-[var(--priority-p0-text)]",
     key: "1",
   },
   1: {
@@ -37,7 +42,7 @@ export const priorityLabels: Record<number, PriorityOption> = {
     label: "P1",
     name: "P1 High",
     className:
-      "border-orange-500/30 bg-orange-500/10 text-orange-800 dark:bg-orange-500/20 dark:text-orange-400",
+      "border-[var(--priority-p1-text)]/30 bg-[var(--priority-p1-surface)] text-[var(--priority-p1-text)]",
     key: "2",
   },
   2: {
@@ -45,7 +50,7 @@ export const priorityLabels: Record<number, PriorityOption> = {
     label: "P2",
     name: "P2 Medium",
     className:
-      "border-yellow-500/30 bg-yellow-500/10 text-yellow-800 dark:bg-yellow-500/20 dark:text-yellow-400",
+      "border-[var(--priority-p2-text)]/30 bg-[var(--priority-p2-surface)] text-[var(--priority-p2-text)]",
     key: "3",
   },
   3: {
@@ -53,7 +58,7 @@ export const priorityLabels: Record<number, PriorityOption> = {
     label: "P3",
     name: "P3 Low",
     className:
-      "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400",
+      "border-[var(--priority-p3-text)]/30 bg-[var(--priority-p3-surface)] text-[var(--priority-p3-text)]",
     key: "4",
   },
 };

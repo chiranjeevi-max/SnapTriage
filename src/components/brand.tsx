@@ -19,7 +19,7 @@ interface WordmarkProps {
 }
 
 /**
- * The wordmark: the caret glyph next to the product name.
+ * Links the SnapTriage mark and name to the given destination.
  *
  * @param props - {@link WordmarkProps}
  */
