@@ -1,92 +1,124 @@
+/*
+ * SnapTriage design tokens. The single source of truth for colour, type, space,
+ * and the queue's row rhythm.
+ *
+ * Values are OKLCH. Each text role clears 4.5:1 on its own surface and each
+ * control boundary clears 3:1; the ratios are recorded in design.md so a change
+ * here can be checked against them.
+ */
 @theme static {
+  --text-micro: 0.6875rem;
   --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.2rem;
-  --text-xl: 1.44rem;
-  --text-2xl: 1.728rem;
-  --text-3xl: 2.074rem;
-  --text-display-s: 1.44rem;
-  --text-display: 1.728rem;
-  --text-section: 1.2rem;
-  --text-title: 1rem;
-  --text-lead: 1rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-display-s: 1.25rem;
+  --text-display: 1.5rem;
+  --text-section: 1.0625rem;
+  --text-title: 0.875rem;
+  --text-lead: 0.9375rem;
+
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --radius-card: 4px;
+
+  --radius-control: 6px;
+  --radius-panel: 8px;
   --radius-pill: 999px;
-  --shadow-card: none;
-  --tracking-display: -0.02em;
+  --shadow-popover: 0 8px 24px oklch(0.2 0 0 / 0.1), 0 1px 3px oklch(0.2 0 0 / 0.08);
+  --tracking-display: -0.019em;
 }
+
 :root {
-  --radius: 0.375rem;
-  --background: oklch(0.975 0.002 85);
-  --foreground: oklch(0.145 0 0);
+  /* Surfaces, outermost in: canvas, working surface, recessed well, popover.
+     Dark mode keeps the same order at lower lightness, so the working surface
+     stays one step above the canvas and --muted stays a well on top of it. */
+  --radius: var(--radius-control);
+  --background: oklch(0.985 0.002 85);
+  --foreground: oklch(0.17 0 0);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.17 0 0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --sidebar: oklch(0.968 0.002 85);
+  --sidebar-foreground: oklch(0.17 0 0);
+
+  /* Text. Two roles: what a person reads, and what supports it. */
+  --muted: oklch(0.962 0.003 85);
+  --muted-foreground: oklch(0.46 0.006 75);
+
+  /* Controls. `--input` is the measured 3:1 boundary. */
+  --border: oklch(0.9 0.003 85);
+  --border-strong: oklch(0.84 0.004 85);
+  --input: oklch(0.58 0.006 85);
+  --ring: oklch(0.17 0 0);
+  --primary: oklch(0.21 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.95 0.003 85);
-  --muted-foreground: oklch(0.47 0.005 70);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.59 0.003 85);
-  --ring: oklch(0.708 0 0);
+  --secondary: oklch(0.962 0.003 85);
+  --secondary-foreground: oklch(0.21 0 0);
+  --accent: oklch(0.955 0.003 85);
+  --accent-foreground: oklch(0.21 0 0);
+  --sidebar-primary: oklch(0.21 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.94 0.003 85);
+  --sidebar-accent-foreground: oklch(0.21 0 0);
+  --sidebar-border: oklch(0.9 0.003 85);
+  --sidebar-ring: oklch(0.17 0 0);
+
+  /* Semantic. Data state and interface feedback stay separate. */
+  --destructive: oklch(0.47 0.16 27);
+  --danger: oklch(0.47 0.16 27);
+  --warning: oklch(0.47 0.11 75);
+  --state-open: oklch(0.44 0.12 155);
+  --selection-surface: oklch(0.925 0.006 80);
+  --selection-rule: oklch(0.33 0.006 80);
+
+  /* Priority. Tinted surface plus matching text, each measured. */
+  --priority-p0-text: oklch(0.45 0.17 25);
+  --priority-p0-surface: oklch(0.955 0.02 25);
+  --priority-p1-text: oklch(0.47 0.13 55);
+  --priority-p1-surface: oklch(0.962 0.025 65);
+  --priority-p2-text: oklch(0.47 0.1 85);
+  --priority-p2-surface: oklch(0.968 0.03 90);
+  --priority-p3-text: oklch(0.45 0.12 255);
+  --priority-p3-surface: oklch(0.958 0.018 255);
+
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.955 0.003 85);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --font-display: var(--font-geist-sans);
-  --font-body: var(--font-geist-sans);
-  --font-outlier: var(--font-geist-mono);
+
   --color-paper: var(--background);
-  --color-paper-2: var(--muted);
-  --color-paper-3: var(--accent);
   --color-ink: var(--foreground);
-  --color-ink-2: var(--foreground);
   --color-rule: var(--border);
   --color-focus: var(--foreground);
-  --color-error: var(--destructive);
-  --color-success: var(--state-open);
-  --state-open: oklch(0.46 0.12 155);
-  --selection-surface: oklch(0.915 0.006 80);
-  --selection-rule: oklch(0.33 0.006 80);
-  --disabled-opacity: 0.5;
+
   --reading-width: 72ch;
   --shell-width: 1600px;
   --sidebar-width: 232px;
-  --control-height: 36px;
-  --shadow-control: 0 1px 2px oklch(0.2 0 0 / 0.05);
+  --sidebar-rail: 56px;
+  --row-height-comfortable: 64px;
+  --row-height-compact: 52px;
+  --row-height-dense: 40px;
+  --row-rail: 28px;
+  --control-height: 32px;
+  --toolbar-height: 48px;
 
-  --space-3xs: 2px;
-  --space-2xs: 4px;
-  --space-xs: 8px;
-  --space-sm: 12px;
+  /* Spacing. One base unit: 4px, named so a layout cannot introduce 7px. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
   --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 40px;
-  --space-2xl: 64px;
   --space-3xl: 96px;
-  --space-4xl: 144px;
-  --dur-micro: 120ms;
-  --dur-short: 220ms;
-  --dur-long: 420ms;
+
+  --dur-instant: 0ms;
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
   --container: 1440px;
   --gutter: 64px;
   --gap-columns: 32px;
@@ -101,7 +133,6 @@
   --z-modal: 400;
   --z-toast: 500;
   --z-tooltip: 600;
-  --rule-hair: 1px;
 }
 @media (max-width: 60rem) {
   :root {
@@ -122,38 +153,61 @@
 }
 
 :root.dark {
-  --background: oklch(0.16 0.003 75);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.195 0.003 75);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
+  /* The dark ladder is monotonic too, but inverted: the working surface is
+     lighter than the canvas, and --muted is lighter still because it is the
+     recessed well a keycap or chip sits in. */
+  --background: oklch(0.165 0.003 75);
+  --foreground: oklch(0.975 0 0);
+  --card: oklch(0.205 0.003 75);
+  --card-foreground: oklch(0.975 0 0);
+  --popover: oklch(0.225 0.003 75);
+  --popover-foreground: oklch(0.975 0 0);
+  --sidebar: oklch(0.148 0.003 75);
+  --sidebar-foreground: oklch(0.975 0 0);
+  --muted: oklch(0.255 0.003 75);
+  --muted-foreground: oklch(0.735 0.004 75);
+  --subtle-foreground: oklch(0.735 0.004 75);
+  --border: oklch(0.32 0.004 75);
+  --border-strong: oklch(0.38 0.004 75);
+  /* Solved, not estimated: this is the first lightness that clears 3:1 on
+     both --card and the lighter --muted a control can sit on (0.55 gives
+     3.23:1 on --muted and 3.68:1 on --card). */
+  --input: oklch(0.55 0.005 75);
+  --ring: oklch(0.975 0 0);
+  --primary: oklch(0.93 0 0);
   --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(0.52 0.003 75);
-  --ring: oklch(0.556 0 0);
+  --secondary: oklch(0.255 0.003 75);
+  --secondary-foreground: oklch(0.975 0 0);
+  --accent: oklch(0.26 0.003 75);
+  --accent-foreground: oklch(0.975 0 0);
+  --sidebar-primary: oklch(0.93 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
+  --sidebar-accent: oklch(0.24 0.003 75);
+  --sidebar-accent-foreground: oklch(0.975 0 0);
+  --sidebar-border: oklch(0.32 0.004 75);
+  --sidebar-ring: oklch(0.975 0 0);
+
+  --destructive: oklch(0.7 0.16 22);
+  --danger: oklch(0.7 0.16 22);
+  --success: oklch(0.76 0.13 155);
+  --warning: oklch(0.82 0.11 80);
+  --info: oklch(0.78 0.09 250);
+  --state-open: oklch(0.76 0.13 155);
+  --selection-surface: oklch(0.285 0.005 80);
+  --selection-rule: oklch(0.8 0.006 80);
+
+  --priority-p0-text: oklch(0.82 0.11 25);
+  --priority-p0-surface: oklch(0.29 0.05 25);
+  --priority-p1-text: oklch(0.85 0.1 65);
+  --priority-p1-surface: oklch(0.3 0.045 60);
+  --priority-p2-text: oklch(0.88 0.1 90);
+  --priority-p2-surface: oklch(0.3 0.04 90);
+  --priority-p3-text: oklch(0.83 0.09 255);
+  --priority-p3-surface: oklch(0.29 0.04 255);
+
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.18 0.003 75);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --state-open: oklch(0.73 0.13 155);
-  --selection-surface: oklch(0.265 0.005 80);
-  --selection-rule: oklch(0.8 0.006 80);
 }
