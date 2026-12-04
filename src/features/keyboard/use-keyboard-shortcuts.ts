@@ -37,7 +37,7 @@ export function useKeyboardShortcuts(issues: IssueWithTriage[], options?: Keyboa
       if (isEditableElement(event.target)) return;
 
       // Don't fire shortcuts when any picker dialog is open
-      if (isAnyPickerOpen()) return;
+      if (isAnyPickerOpen() || useKeyboardStore.getState().paletteOpen) return;
 
       // When overlay is open, only allow closing it
       if (overlayOpen && event.key !== "?" && event.key !== "Escape") return;
@@ -52,4 +52,6 @@ export function useKeyboardShortcuts(issues: IssueWithTriage[], options?: Keyboa
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [overlayOpen, isAnyPickerOpen, execute]);
+
+  return execute;
 }

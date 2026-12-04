@@ -130,14 +130,11 @@
   .issue-body blockquote {
     @apply my-3 border-l-2 border-border pl-3 text-muted-foreground;
   }
+  .issue-body .issue-table-scroll {
+    @apply my-3 max-w-full overflow-x-auto;
+  }
   .issue-body table {
-    /* A table lays itself out at its preferred width, which a long cell can
-       push far past the pane. As a block it can scroll on its own axis while
-       the body stays exactly as wide as the pane. `min-width: max-content`
-       keeps a narrow phone width from collapsing the table into one word per
-       column, which made headers read "Provid / er". */
-    @apply my-3 block max-w-full overflow-x-auto border-collapse text-left text-xs;
-    min-width: max-content;
+    @apply w-max border-collapse text-left text-xs;
   }
   .issue-body th {
     @apply border-b px-2 py-1 font-medium;
@@ -272,7 +269,7 @@
        with an explicit height means the 1px rule is part of the 52, not added
        to it. Padding then distributes the remainder around the text. */
     height: var(--queue-row-height, 52px);
-    padding-block: var(--queue-row-pad, 8px);
+    padding-block-start: var(--queue-row-pad, 8px);
     overflow: hidden;
     content-visibility: auto;
     contain-intrinsic-size: var(--queue-row-height, 52px);
@@ -385,7 +382,7 @@
   /* Density is a property of the queue only. */
   [data-density="comfortable"] {
     --queue-row-height: var(--row-height-comfortable);
-    --queue-row-pad: 10px;
+    --queue-row-pad: 4px;
     --queue-title-lines: 2;
   }
   [data-density="compact"] {
@@ -395,7 +392,7 @@
   }
   [data-density="dense"] {
     --queue-row-height: var(--row-height-dense);
-    --queue-row-pad: 6px;
+    --queue-row-pad: 0px;
     --queue-title-lines: 1;
   }
   [data-density="dense"] .queue-meta-author {
@@ -407,7 +404,7 @@
     overflow: hidden;
   }
   .issue-detail-title {
-    font-size: clamp(var(--text-lg), 2.2cqi, var(--text-xl));
+    font-size: clamp(var(--text-lg), 4cqi, var(--text-2xl));
     line-height: 1.3;
     letter-spacing: -0.014em;
   }
@@ -519,7 +516,7 @@
   }
   .queue-row {
     --queue-row-height: var(--row-height-comfortable);
-    --queue-row-pad: 10px;
+    --queue-row-pad: 4px;
     --queue-title-lines: 2;
   }
   .queue-row input[type="checkbox"] {
@@ -643,7 +640,7 @@
   .triage-panels > [data-slot="resizable-panel"] {
     flex: 1 1 100% !important;
   }
-  .triage-panels > [data-slot="resizable-panel"]:last-child {
+  .triage-panels > [data-slot="resizable-panel"]:last-child:not(:first-child) {
     display: none !important;
   }
   .triage-inbox.has-selection .triage-panels > [data-slot="resizable-panel"]:first-child {
@@ -654,7 +651,7 @@
   }
   .queue-row {
     --queue-row-height: var(--row-height-comfortable);
-    --queue-row-pad: 10px;
+    --queue-row-pad: 4px;
     --queue-title-lines: 2;
   }
   /* Bulk selection on a phone is the Select all control in the footer, not a

@@ -17,7 +17,6 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useKeyboardStore } from "@/features/keyboard";
-import { CommandPalette } from "@/features/keyboard";
 import { DensityControl } from "@/features/inbox/components/density-control";
 import { useConnectedRepos } from "@/features/repos/use-connected-repos";
 import { repoShortName } from "@/features/repos/repo-label";
@@ -111,22 +110,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <UserMenu />
             <div className="flex items-center gap-0.5">
               <DensityControl />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="h-8 w-8 text-muted-foreground"
-                    onClick={() => setPaletteOpen(true)}
-                    aria-label="Command palette"
-                  >
-                    <Search className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">
-                  Commands <span className="ml-1 font-mono">⌘K</span>
-                </TooltipContent>
-              </Tooltip>
+              {pathname === "/inbox" && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-8 w-8 text-muted-foreground"
+                      onClick={(event) => {
+                        event.currentTarget.focus();
+                        setPaletteOpen(true);
+                      }}
+                      aria-label="Command palette"
+                    >
+                      <Search className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    Commands <span className="ml-1 font-mono">⌘K</span>
+                  </TooltipContent>
+                </Tooltip>
+              )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -153,9 +157,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main id="main-content" className="app-shell-content">
         {children}
       </main>
-
-      {/* The palette lives in the shell, so every authenticated route has it. */}
-      <CommandPalette />
     </div>
   );
 }

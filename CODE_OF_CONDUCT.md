@@ -63,6 +63,10 @@ For abusive, harassing, or otherwise unacceptable behavior on GitHub, use
 Choose **Report to repository admins** if that option is available, or send the
 report to GitHub Support.
 
+For incidents outside GitHub, ask a maintainer for a private contact in
+[Discussions](https://github.com/chiranjeevi-max/SnapTriage/discussions). Keep
+names and incident details for the private conversation.
+
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.
 

@@ -20,9 +20,8 @@
  */
 "use client";
 
+import { IssueMarkdown } from "@/components/issue-markdown";
 import { useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { ChevronDown, ChevronRight, ExternalLink, MessageSquare } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -89,7 +88,7 @@ function CommentRow({ comment }: { comment: ReplyComment }) {
           // so a code block, a table, and a long URL behave identically in both
           // places instead of needing a second set of rules that drifts.
           <div className="issue-body text-[13px]">
-            <Markdown remarkPlugins={[remarkGfm]}>{comment.body}</Markdown>
+            <IssueMarkdown>{comment.body}</IssueMarkdown>
           </div>
         ) : (
           <p className="text-xs italic text-muted-foreground">This comment has no text.</p>

@@ -118,9 +118,9 @@ the queue, and selecting a row or opening a follow-up gives the issue the full
 width and hides the queue toolbar. Virtualized rows keep an estimated height while
 their pane is hidden, so showing the queue does not shift its scroll position.
 
-**Keyboard.** `Mod+K` opens the command palette, which lists every registered binding with its
-accelerator and runs it through the same dispatcher a keypress uses. The palette needs its own
-capture-phase listener (`src/features/keyboard/components/command-palette.tsx`) because the
+**Keyboard.** In the inbox, `Mod+K` opens the command palette. It lists each command with its
+accelerator and passes the selected command ID to the same dispatcher a keypress uses. The
+palette needs its own capture-phase listener (`src/features/keyboard/components/command-palette.tsx`) because the
 registry's `matchShortcut` rejects every modified keystroke, so that Cmd+C copies instead of
 closing the selected issue. `?` opens the overlay, which scrolls, keeps its header and its
 Reset control on screen, and fades at the bottom while more remains. The queue footer carries

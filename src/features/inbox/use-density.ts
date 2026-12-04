@@ -26,9 +26,8 @@ export const DENSITIES: Array<{ value: Density; label: string }> = [
 const STORAGE_KEY = "snaptriage:density";
 const DEFAULT_DENSITY: Density = "compact";
 
-let raw: string | null = null;
 let snapshot: Density = DEFAULT_DENSITY;
-let dirty = true;
+let sessionOnly = false;
 const listeners = new Set<() => void>();
 
 function isDensity(value: string | null): value is Density {
@@ -38,21 +37,15 @@ function isDensity(value: string | null): value is Density {
 /**
  * A storage read that cannot throw.
  *
- * A blocked or full storage must not break the queue, so a read failure reads
- * as the default rather than propagating.
+ * Keep the last known preference when storage is unavailable.
  */
 function read(): Density {
-  if (typeof window === "undefined") return DEFAULT_DENSITY;
-  let stored: string | null;
+  if (typeof window === "undefined" || sessionOnly) return snapshot;
   try {
-    stored = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return DEFAULT_DENSITY;
-  }
-  if (dirty || stored !== raw) {
-    raw = stored;
+    const stored = window.localStorage.getItem(STORAGE_KEY);
     snapshot = isDensity(stored) ? stored : DEFAULT_DENSITY;
-    dirty = false;
+  } catch {
+    // Keep the cached value.
   }
   return snapshot;
 }
@@ -72,7 +65,9 @@ function subscribe(listener: () => void): () => void {
 
 function handleStorage(event: StorageEvent): void {
   if (event.key === STORAGE_KEY || event.key === null) {
-    dirty = true;
+    if (sessionOnly && !isDensity(event.newValue)) return;
+    if (isDensity(event.newValue)) snapshot = event.newValue;
+    sessionOnly = false;
     for (const listener of listeners) listener();
   }
 }
@@ -82,12 +77,11 @@ export function writeDensity(next: Density): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY, next);
+    sessionOnly = false;
   } catch {
-    // The choice still applies for this session; the next render reads it back.
-    raw = next;
+    sessionOnly = true;
   }
   snapshot = next;
-  dirty = true;
   for (const listener of listeners) listener();
 }
 

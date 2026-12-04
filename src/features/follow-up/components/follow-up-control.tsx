@@ -14,7 +14,7 @@
  */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,20 +42,16 @@ const STATE_LABEL: Record<"waiting" | "reviewed" | "stopped", string> = {
 /**
  * Arms a follow-up for the selected issue, or shows the one already there.
  *
- * @param props - `issueId` of the issue in the detail pane, whether the `w`
- *                hint applies (a pinned follow-up has no queue row), and whether
- *                to render as a standalone button or as an item inside the
- *                triage More menu. Both renderings share one click path, so the
- *                arm/detail/error behaviour cannot drift between them.
+ * renderMenu places the menu item in its dropdown while keeping the dialog mounted.
  */
 export function FollowUpControl({
   issueId,
   showShortcut = true,
-  variant = "button",
+  renderMenu,
 }: {
   issueId: string;
   showShortcut?: boolean;
-  variant?: "button" | "menu-item";
+  renderMenu?: (item: ReactNode) => ReactNode;
 }) {
   const { data, isPending, isError } = useFollowUps();
   const action = useFollowUpAction(issueId);
@@ -137,21 +133,23 @@ export function FollowUpControl({
 
   return (
     <>
-      {variant === "menu-item" ? (
-        <DropdownMenuItem
-          disabled={action.isPending || isPending || isError}
-          onSelect={() => handleClick()}
-        >
-          <BellRing
-            className={cn(
-              "h-3.5 w-3.5",
-              entry?.due && "text-foreground",
-              !entry && "text-muted-foreground"
-            )}
-          />
-          {label}
-          {showShortcut && <ShortcutKbd id="follow-up" className="ml-auto" />}
-        </DropdownMenuItem>
+      {renderMenu ? (
+        renderMenu(
+          <DropdownMenuItem
+            disabled={action.isPending || isPending || isError}
+            onSelect={() => requestAnimationFrame(handleClick)}
+          >
+            <BellRing
+              className={cn(
+                "h-3.5 w-3.5",
+                entry?.due && "text-foreground",
+                !entry && "text-muted-foreground"
+              )}
+            />
+            {label}
+            {showShortcut && <ShortcutKbd id="follow-up" className="ml-auto" />}
+          </DropdownMenuItem>
+        )
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>

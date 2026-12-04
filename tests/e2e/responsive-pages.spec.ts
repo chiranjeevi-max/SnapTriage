@@ -3,7 +3,19 @@
  * Public surfaces retain their actions and stay inside the viewport at narrow
  * widths, including the provider-limit fixtures used by the live demo.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueueShortcuts } from "@/features/inbox/components/queue-shortcuts";
+
+async function openLayoutFixturePage(page: Page) {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "GitLab", exact: true }).click();
+  await expect(page.getByLabel(/personal access token/i)).toHaveAttribute(
+    "placeholder",
+    "glpat-..."
+  );
+}
 
 test("issue headings scale with the reading pane", async ({ page }) => {
   await page.goto("/login");
@@ -37,6 +49,90 @@ test("issue headings scale with the reading pane", async ({ page }) => {
   });
   await expect.poll(fontSize).toBeLessThan(wideSize);
   expect(await heading.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(371);
+});
+
+test("wide issue tables scroll inside a phone-width reading pane", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLayoutFixturePage(page);
+  const sizes = await page.evaluate(() => {
+    const pane = document.createElement("section");
+    pane.className = "issue-detail issue-body";
+    pane.style.width = "320px";
+    document.querySelector("main")!.append(pane);
+    return ["Short entry", "LongProviderIdentifier".repeat(14)].map((content) => {
+      const region = document.createElement("div");
+      region.className = "issue-table-scroll";
+      const table = document.createElement("table");
+      const row = table.insertRow();
+      row.insertCell().textContent = content;
+      row.insertCell().textContent = "Ready";
+      region.append(table);
+      pane.append(region);
+      return {
+        pane: pane.clientWidth,
+        region: region.clientWidth,
+        scrollWidth: region.scrollWidth,
+        page: document.documentElement.scrollWidth,
+      };
+    });
+  });
+
+  expect(sizes[0].scrollWidth).toBe(sizes[0].region);
+  expect(sizes[1].region).toBe(sizes[1].pane);
+  expect(sizes[1].scrollWidth).toBeGreaterThan(sizes[1].region);
+  expect(sizes[1].page).toBeLessThanOrEqual(390);
+});
+
+test("queue metadata fits at each row density", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openLayoutFixturePage(page);
+  const rows = await page.evaluate(() =>
+    ["dense", "compact", "comfortable"].map((density) => {
+      const queue = document.createElement("div");
+      queue.dataset.density = density;
+      queue.style.width = "220px";
+      const row = document.createElement("div");
+      row.className = "queue-row";
+      const content = document.createElement("div");
+      content.className = "queue-main";
+      const title = document.createElement("div");
+      title.className = "queue-title";
+      title.textContent =
+        "A long issue title to wrap in the comfortable queue but stay on one line in denser rows";
+      const metadata = document.createElement("div");
+      metadata.className = "queue-meta";
+      metadata.textContent = "#123";
+      content.append(title, metadata);
+      row.append(content);
+      queue.append(row);
+      document.querySelector("main")!.append(queue);
+
+      return {
+        row: row.getBoundingClientRect().height,
+        title: title.getBoundingClientRect().height,
+        fits: metadata.getBoundingClientRect().bottom <= row.getBoundingClientRect().bottom - 1,
+      };
+    })
+  );
+
+  expect(rows).toEqual([
+    { row: 40, title: 20, fits: true },
+    { row: 52, title: 20, fits: true },
+    { row: 64, title: 40, fits: true },
+  ]);
+});
+
+test("the queue footer exposes a touch-sized bulk selection control", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLayoutFixturePage(page);
+  const footer = renderToStaticMarkup(createElement(QueueShortcuts, { onSelectAll: () => {} }));
+  await page.evaluate((markup) => {
+    document.querySelector("main")!.insertAdjacentHTML("beforeend", markup);
+  }, footer);
+
+  const selectAll = page.getByRole("button", { name: "Select all" });
+  await expect(selectAll).toBeVisible();
+  expect((await selectAll.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 });
 
 test("sign-in heading keeps a consistent scale while resizing", async ({ page }) => {

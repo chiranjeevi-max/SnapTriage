@@ -11,11 +11,16 @@
  */
 /* @vitest-environment jsdom */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { FollowUpControl } from "@/features/follow-up/components/follow-up-control";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useKeyboardStore } from "@/features/keyboard/keyboard-store";
 import type { FollowUpEntry, FollowUpList } from "@/features/follow-up/use-follow-ups";
 
@@ -56,7 +61,7 @@ function list(entries: FollowUpEntry[]): FollowUpList {
   return { entries, checkedAt: null };
 }
 
-function renderControl() {
+function renderControl(renderMenu?: (item: React.ReactNode) => React.ReactNode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -64,7 +69,7 @@ function renderControl() {
   return render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <FollowUpControl issueId={ISSUE_ID} />
+        <FollowUpControl issueId={ISSUE_ID} renderMenu={renderMenu} />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -85,6 +90,22 @@ afterEach(() => {
 });
 
 describe("FollowUpControl · the w key", () => {
+  it("shows follow-up details after the More menu closes", async () => {
+    renderControl((item) => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>More</DropdownMenuTrigger>
+        <DropdownMenuContent>{item}</DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem"));
+
+    const dialog = await screen.findByRole("dialog", { name: "Follow-up" });
+    expect(within(dialog).getByRole("button", { name: "Stop" })).toBeDefined();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   /**
    * @target FollowUpControl
    * @dependencies useFollowUps, useKeyboardStore

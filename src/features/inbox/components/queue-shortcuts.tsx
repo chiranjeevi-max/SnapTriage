@@ -27,13 +27,13 @@ interface QueueShortcutsProps {
  * A 28px strip carrying the reading position and the reference affordance.
  *
  * @param props - {@link QueueShortcutsProps}
- * @returns The footer element, or nothing below the small-screen breakpoint.
+ * @returns The queue footer.
  */
 export function QueueShortcuts({ position, onSelectAll }: QueueShortcutsProps) {
   const toggleOverlay = useKeyboardStore((state) => state.toggleOverlay);
 
   return (
-    <div className="hidden h-7 shrink-0 items-center gap-3 border-t bg-card px-4 text-[11px] text-muted-foreground sm:flex">
+    <div className="flex min-h-11 shrink-0 items-center gap-3 border-t bg-card px-4 text-[11px] text-muted-foreground sm:min-h-7">
       {position && (
         <span className="font-mono tabular-nums" aria-live="polite">
           {position}
@@ -43,7 +43,7 @@ export function QueueShortcuts({ position, onSelectAll }: QueueShortcutsProps) {
         <button
           type="button"
           onClick={onSelectAll}
-          className="rounded px-1 py-0.5 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="min-h-11 rounded px-1 py-0.5 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:min-h-0"
         >
           Select all
         </button>
@@ -51,7 +51,7 @@ export function QueueShortcuts({ position, onSelectAll }: QueueShortcutsProps) {
       <button
         type="button"
         onClick={toggleOverlay}
-        className="ml-auto inline-flex items-center gap-1.5 rounded px-1 py-0.5 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="ml-auto hidden items-center gap-1.5 rounded px-1 py-0.5 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:inline-flex"
       >
         <Kbd compact>?</Kbd>
         Shortcuts

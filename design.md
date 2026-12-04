@@ -92,8 +92,9 @@ scrolling column with the composer pinned below it. Triage controls form one bar
 Dismiss, Close, and a More menu for Wait, labels, assignees, snooze, and presets, which keeps
 the first decision at three visible choices.
 
-An empty queue has no reading pane. The list owns the content width, and the toolbar drops
-to identity and sync rather than offering narrowing controls that cannot act.
+An empty queue owns the content width unless the reader opens a pinned follow-up. The
+toolbar keeps search and filters available while a narrowing is active, even at zero
+matches. An empty, unnarrowed queue shows identity and sync.
 
 Small screens: navigation becomes a horizontal bar and the inbox opens on the queue.
 Selecting a row, pressing Enter, or opening a follow-up gives the issue the full width and

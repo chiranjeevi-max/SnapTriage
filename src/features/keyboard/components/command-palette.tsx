@@ -1,27 +1,12 @@
 /**
  * @module keyboard/components/command-palette
  *
- * The index of everything the app can do, at one keystroke.
- *
- * A keyboard-first product that documents 20 bindings in an overlay has still
- * made the user memorise them. The palette is the discovery surface: type what
- * you want to do, see the command and its accelerator, run it.
- *
- * Why the listener is here and not in the shortcut registry: `matchShortcut`
- * returns `null` for any event carrying `ctrlKey`, `metaKey`, or `altKey`, on
- * purpose, so that `Cmd+C` copies rather than closing the selected issue. A
- * `Mod+K` binding added to that registry would therefore never fire. This
- * listener runs on the capture phase, before the registry sees the event.
- *
- * The commands themselves come from the registry, so the palette cannot fall
- * behind it.
- *
- * Focus is restored to whatever was focused before the palette opened, so a
- * keyboard user running a command from row 300 returns to row 300.
+ * Inbox command picker. Its capture listener handles Mod+K before the
+ * ordinary shortcut matcher, which ignores modified keys.
  */
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -32,7 +17,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { useKeyboardStore } from "@/features/keyboard/keyboard-store";
-import { shortcuts, formatKey, getShortcutKey } from "@/features/keyboard/shortcut-registry";
+import { shortcuts, formatKey } from "@/features/keyboard/shortcut-registry";
 import type { Shortcut } from "@/features/keyboard/shortcut-registry";
 
 /**
@@ -47,65 +32,48 @@ const CATEGORY_LABELS: Record<Shortcut["category"], string> = {
   utility: "Workspace",
 };
 
-/**
- * Runs a registry shortcut through the same dispatcher a keypress would use.
- *
- * The palette must not reimplement triage. It synthesises the event the
- * dispatcher already understands, so a command and its key cannot drift.
- *
- * @param id - The registry id to run.
- */
-function runShortcut(id: string): void {
-  const shortcut = shortcuts.find((entry) => entry.id === id);
-  if (!shortcut) return;
-  const key = getShortcutKey(shortcut);
-  const event = new KeyboardEvent("keydown", {
-    key,
-    shiftKey: shortcut.shift ?? false,
-    bubbles: true,
-    cancelable: true,
-  });
-  window.dispatchEvent(event);
-}
-
-/**
- * The command palette.
- *
- * @returns The dialog, mounted once per app shell.
- */
-export function CommandPalette() {
+/** Runs the selected command through the inbox dispatcher by ID. */
+export function CommandPalette({ onCommand }: { onCommand: (id: string) => void }) {
   const paletteOpen = useKeyboardStore((state) => state.paletteOpen);
   const setPaletteOpen = useKeyboardStore((state) => state.setPaletteOpen);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  const close = useCallback(() => {
-    setPaletteOpen(false);
-    // Restoring focus is the difference between a palette and a trap: without
-    // it a keyboard user is dropped at the top of the document.
-    const target = returnFocusRef.current;
-    if (target && document.contains(target)) {
-      requestAnimationFrame(() => target.focus());
-    }
-  }, [setPaletteOpen]);
+  useEffect(
+    () =>
+      useKeyboardStore.subscribe((state, previous) => {
+        if (state.paletteOpen === previous.paletteOpen) return;
+        if (state.paletteOpen) {
+          const active = document.activeElement;
+          returnFocusRef.current = active instanceof HTMLElement ? active : null;
+          return;
+        }
+
+        const target = returnFocusRef.current;
+        returnFocusRef.current = null;
+        requestAnimationFrame(() => {
+          if (!useKeyboardStore.getState().paletteOpen && target?.isConnected) target.focus();
+        });
+      }),
+    []
+  );
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const isPaletteChord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
       if (!isPaletteChord) return;
+      const state = useKeyboardStore.getState();
+      if (state.overlayOpen || state.isAnyPickerOpen()) return;
       event.preventDefault();
       event.stopPropagation();
-      const state = useKeyboardStore.getState();
-      if (state.paletteOpen) {
-        useKeyboardStore.getState().setPaletteOpen(false);
-        return;
-      }
-      returnFocusRef.current = document.activeElement as HTMLElement | null;
-      state.setPaletteOpen(true);
+      state.setPaletteOpen(!state.paletteOpen);
     }
 
     // Capture phase: this must win over the registry's modifier guard.
     window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      useKeyboardStore.getState().setPaletteOpen(false);
+    };
   }, []);
 
   const commands = shortcuts;
@@ -119,7 +87,7 @@ export function CommandPalette() {
   return (
     <CommandDialog
       open={paletteOpen}
-      onOpenChange={(open) => (open ? setPaletteOpen(true) : close())}
+      onOpenChange={setPaletteOpen}
       title="Command palette"
       description="Search for a command to run"
       showCloseButton={false}
@@ -136,10 +104,8 @@ export function CommandPalette() {
                   key={command.id}
                   value={`${command.description} ${command.id} ${formatKey(command)}`}
                   onSelect={() => {
-                    close();
-                    // The dispatch has to happen after the dialog releases
-                    // focus, or the synthetic key lands inside the palette.
-                    requestAnimationFrame(() => runShortcut(command.id));
+                    setPaletteOpen(false);
+                    requestAnimationFrame(() => onCommand(command.id));
                   }}
                 >
                   <span className="flex-1 truncate">{command.description}</span>

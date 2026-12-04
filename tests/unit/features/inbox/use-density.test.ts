@@ -5,8 +5,9 @@
  * never break the queue: storage can be blocked, hold junk, or be missing.
  */
 /* @vitest-environment jsdom */
-import { beforeEach, describe, expect, it } from "vitest";
-import { DENSITIES, writeDensity } from "@/features/inbox/use-density";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DENSITIES, useDensity, writeDensity } from "@/features/inbox/use-density";
 
 const KEY = "snaptriage:density";
 
@@ -17,11 +18,7 @@ describe("queue density", () => {
 
   it("offers exactly the three levels the row CSS implements", () => {
     expect(DENSITIES.map((option) => option.value)).toEqual(["comfortable", "compact", "dense"]);
-    expect(DENSITIES.map((option) => option.label)).toEqual([
-      "Comfortable",
-      "Compact",
-      "Dense",
-    ]);
+    expect(DENSITIES.map((option) => option.label)).toEqual(["Comfortable", "Compact", "Dense"]);
   });
 
   it("persists the chosen level", () => {
@@ -32,12 +29,39 @@ describe("queue density", () => {
     expect(window.localStorage.getItem(KEY)).toBe("comfortable");
   });
 
-  it("does not throw when storage refuses the write", () => {
-    const original = window.localStorage.setItem;
-    window.localStorage.setItem = () => {
-      throw new Error("QuotaExceededError");
-    };
-    expect(() => writeDensity("dense")).not.toThrow();
-    window.localStorage.setItem = original;
+  it("keeps the session choice when storage refuses a write", () => {
+    window.localStorage.setItem(KEY, "compact");
+    const { result } = renderHook(useDensity);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    });
+    try {
+      act(() => writeDensity("dense"));
+      expect(setItem).toHaveBeenCalledWith(KEY, "dense");
+      expect(window.localStorage.getItem(KEY)).toBe("compact");
+      expect(result.current).toBe("dense");
+    } finally {
+      setItem.mockRestore();
+    }
+
+    window.localStorage.setItem(KEY, "comfortable");
+    act(() =>
+      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "comfortable" }))
+    );
+    expect(result.current).toBe("comfortable");
+  });
+
+  it("keeps the last read value when storage becomes inaccessible", () => {
+    window.localStorage.setItem(KEY, "dense");
+    expect(renderHook(useDensity).result.current).toBe("dense");
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Storage is blocked", "SecurityError");
+    });
+    try {
+      expect(renderHook(useDensity).result.current).toBe("dense");
+      expect(getItem).toHaveBeenCalledWith(KEY);
+    } finally {
+      getItem.mockRestore();
+    }
   });
 });

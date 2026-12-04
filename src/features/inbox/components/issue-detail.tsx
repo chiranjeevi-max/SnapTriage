@@ -8,10 +8,8 @@
  */
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import Image from "next/image";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   CircleDot,
   Clock,
@@ -48,6 +46,7 @@ import { shortenRepoName } from "@/features/repos/repo-label";
 import { toggleIssueState } from "@/features/triage/triage-actions";
 import { useKeyboardStore, ShortcutKbd, useShortcutLabel } from "@/features/keyboard";
 import { Discussion, Composer } from "@/features/replies";
+import { IssueMarkdown } from "@/components/issue-markdown";
 import { FollowUpControl } from "@/features/follow-up";
 
 /**
@@ -81,6 +80,8 @@ interface IssueDetailProps {
    * promise something that cannot fire.
    */
   shortcutTarget?: boolean;
+  /** The queue issue that keyboard follow-up actions target. */
+  shortcutIssue?: IssueDetailTarget | null;
 }
 
 /**
@@ -102,7 +103,20 @@ function snoozeTimeLeft(isoStr: string): string {
  * Renders the full detail view for a single issue including triage controls.
  * Shows an empty-state prompt when no issue is selected.
  */
-export function IssueDetail({
+export function IssueDetail(props: IssueDetailProps) {
+  const target = props.issue ?? props.shortcutIssue;
+  if (!target) return <IssueDetailContent {...props} />;
+  return (
+    <FollowUpControl
+      key={target.id}
+      issueId={target.id}
+      showShortcut={props.shortcutTarget}
+      renderMenu={(item) => <IssueDetailContent {...props} followUpMenuItem={item} />}
+    />
+  );
+}
+
+function IssueDetailContent({
   issue: issueSummary,
   onClose,
   repoNames,
@@ -110,7 +124,8 @@ export function IssueDetail({
   emptyDescription,
   triagePaused = false,
   shortcutTarget = true,
-}: IssueDetailProps) {
+  followUpMenuItem,
+}: IssueDetailProps & { followUpMenuItem?: ReactNode }) {
   const { data: issue } = useIssue(issueSummary?.id);
   const triage = useTriageMutation();
   const resolvedIssue = (issue ?? issueSummary) as IssueDetail;
@@ -352,11 +367,7 @@ export function IssueDetail({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-56">
-                  <FollowUpControl
-                    issueId={issue.id}
-                    showShortcut={shortcutTarget}
-                    variant="menu-item"
-                  />
+                  {followUpMenuItem}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setLabelPickerOpen(true)}>
                     <Tag className="h-3.5 w-3.5" />
@@ -488,7 +499,7 @@ export function IssueDetail({
         <div className="mx-auto w-full max-w-[var(--reading-width)] p-6">
           {resolvedIssue.body ? (
             <div className="issue-body">
-              <Markdown remarkPlugins={[remarkGfm]}>{resolvedIssue.body}</Markdown>
+              <IssueMarkdown>{resolvedIssue.body}</IssueMarkdown>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">No description provided.</p>

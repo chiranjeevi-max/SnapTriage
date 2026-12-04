@@ -64,7 +64,13 @@ import {
   visibleSelection,
 } from "@/features/triage/selection";
 import { priorityOptions } from "@/features/triage/priority";
-import { useKeyboardStore, useKeyboardShortcuts, ShortcutOverlay, Kbd } from "@/features/keyboard";
+import {
+  useKeyboardStore,
+  useKeyboardShortcuts,
+  CommandPalette,
+  ShortcutOverlay,
+  Kbd,
+} from "@/features/keyboard";
 import {
   LabelPicker,
   AssigneePicker,
@@ -204,7 +210,7 @@ export function InboxView() {
   // reply composer, and unmounting it to show the queue would throw away text
   // mid-debounce. `surface` is additive on top of the queue, so coming back
   // restores the same selection.
-  const shownIssues = surface === "queue" ? filteredIssues : NO_ISSUES;
+  const shownIssues = surface === "queue" && !error ? filteredIssues : NO_ISSUES;
 
   // Keep issueCount in sync with the list the keyboard is actually navigating.
   // `null` on the follow-up surface: it is not the queue, so the preserved queue
@@ -272,9 +278,9 @@ export function InboxView() {
     // The follow-up surface shows no queue rows, so there is nothing to select
     // there. Allowing it would expose the bulk bar and let its actions mutate
     // issues the user cannot see.
-    if (surface !== "queue") return;
+    if (surface !== "queue" || error) return;
     setSelectedIds((previous) => toggleSelectAll(previous, filteredIssues));
-  }, [surface, filteredIssues]);
+  }, [surface, filteredIssues, error]);
 
   // Passed to the keyboard dispatcher rather than routed through the store: the
   // selection is view state, and this closes over the list that is on screen.
@@ -293,9 +299,9 @@ export function InboxView() {
       // The queue is the only surface where the cursor names a visible row, and
       // a pinned follow-up has no visible row at all: it may share the queue
       // surface, but `z` there would reverse an unrelated action.
-      undoAllowed: surface === "queue" && pinnedIssue === null,
+      undoAllowed: surface === "queue" && !error && pinnedIssue === null,
     }),
-    [toggleSelected, selectAllVisible, setDetailOpen, surface, pinnedIssue]
+    [toggleSelected, selectAllVisible, setDetailOpen, surface, pinnedIssue, error]
   );
 
   const visibleSelectedIds = useMemo(
@@ -329,7 +335,7 @@ export function InboxView() {
   // follow-ups are up, because it holds the reply composer and swapping in an
   // empty state would discard text that has not been saved yet. The keyboard is
   // told about the empty list separately, so the shortcuts still do nothing.
-  const queueIssue = selectedIndex >= 0 ? (filteredIssues[selectedIndex] ?? null) : null;
+  const queueIssue = selectedIndex >= 0 && !error ? (filteredIssues[selectedIndex] ?? null) : null;
   /**
    * The entry the pane shows. A pinned follow-up is mapped to the pane's shape
    * here rather than carried as two unions through every prop: `FollowUpEntry`
@@ -356,7 +362,7 @@ export function InboxView() {
     if (nextIndex !== null && nextIndex !== selectedIndex) setSelectedIndex(nextIndex);
   }, [filteredIssues, selectedIndex, setSelectedIndex]);
 
-  useKeyboardShortcuts(shownIssues, keyboardOptions);
+  const executeShortcut = useKeyboardShortcuts(shownIssues, keyboardOptions);
 
   const handleSelect = useCallback(
     (issue: { id: string }) => {
@@ -443,7 +449,8 @@ export function InboxView() {
    * apology on the other half of the screen. Collapsing it is a structural
    * rule, not a copy change.
    */
-  const showReadingPane = !queueIsEmpty || surface !== "queue";
+  const showReadingPane =
+    (detailOpen && currentIssue !== null) || surface !== "queue" || (!error && !queueIsEmpty);
 
   return (
     <div
@@ -497,7 +504,7 @@ export function InboxView() {
               layers: a follow-up row can be dismissed, snoozed, or closed, so
               applying the queue's filter to it would hide the rows the queue
               exists to surface. The controls hide rather than sit inert. */}
-          {surface === "queue" && !queueIsEmpty ? (
+          {surface === "queue" && (narrowed || !queueIsEmpty) ? (
             <>
               <span id="issue-search-help" className="sr-only">
                 Narrow the queue by label, author, or issue number. Use label:bug, author:nadia, or
@@ -591,8 +598,8 @@ export function InboxView() {
                   variant="ghost"
                   size="sm"
                   className="hidden h-8 w-8 shrink-0 px-0 text-muted-foreground lg:inline-flex"
-                  title="Save the current search and filter"
-                  aria-label="Save the current search and filter"
+                  title="Save the current filter"
+                  aria-label="Save the current filter"
                   onClick={() => {
                     setViewName("");
                     setNamingView(true);
@@ -616,7 +623,7 @@ export function InboxView() {
       {/* The filter bar appears only when it carries state, and each chip is
           removable. This is what keeps an empty or caught-up queue free of
           controls that cannot act on anything. */}
-      {narrowed && !queueIsEmpty && (
+      {narrowed && (
         <div className="filter-bar" role="group" aria-label="Active filters">
           <span className="shrink-0 text-muted-foreground">Narrowed by</span>
           {queryText.trim() && (
@@ -672,7 +679,7 @@ export function InboxView() {
                 <FollowUpView onOpenIssue={handleOpenFollowUp} />
               )}
             </div>
-            {surface === "queue" && visibleSelectedIds.length > 0 ? (
+            {surface === "queue" && !error && visibleSelectedIds.length > 0 ? (
               // The bulk bar belongs to the queue, not the page toolbar. Here it
               // replaces the shortcut footer for one row instead of growing the
               // toolbar and pushing the whole split pane down mid-task.
@@ -749,7 +756,7 @@ export function InboxView() {
                   </Button>
                 </div>
               </div>
-            ) : surface === "queue" && filteredIssues.length > 0 ? (
+            ) : surface === "queue" && !error && filteredIssues.length > 0 ? (
               <QueueShortcuts position={positionLabel} onSelectAll={selectAllVisible} />
             ) : null}
           </div>
@@ -760,6 +767,7 @@ export function InboxView() {
             <ResizablePanel defaultSize="58%" minSize="32%">
               <IssueDetail
                 issue={detailOpen ? currentIssue : null}
+                shortcutIssue={surface === "queue" ? queueIssue : null}
                 repoNames={repoNames}
                 emptyTitle={detailOpen ? "No issue selected" : "Details closed"}
                 emptyDescription={detailEmptyDescription}
@@ -844,6 +852,7 @@ export function InboxView() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <CommandPalette onCommand={executeShortcut} />
       <ShortcutOverlay />
     </div>
   );
