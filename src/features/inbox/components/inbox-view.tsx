@@ -33,6 +33,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/segmented-control";
 import { SelectField } from "@/components/select-field";
+import { Machine } from "@/components/machine";
+import { DensityControl } from "@/features/inbox/components/density-control";
+import { FilterChip } from "@/features/inbox/components/filter-chip";
+import { useDensity } from "@/features/inbox/use-density";
 import { cn } from "@/lib/utils";
 import { IssueList } from "@/features/inbox/components/issue-list";
 import { IssueDetail, type IssueDetailTarget } from "@/features/inbox/components/issue-detail";
@@ -121,10 +125,11 @@ export function resolveDetailTarget(
  * Wires keyboard shortcuts, picker dialogs, and sync status together.
  */
 export function InboxView() {
-  const { data: issues, isLoading } = useIssues();
+  const { data: issues, isLoading, isFetching, error, refetch } = useIssues();
   const [filter, setFilter] = useIssueFilter();
   const [queryText, setQueryText, query] = useIssueQuery();
   const [sort, setSort] = useIssueSort();
+  const density = useDensity();
   const [surface, setSurface] = useState<InboxSurface>("queue");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   /**
@@ -410,23 +415,63 @@ export function InboxView() {
     saveCurrentView.mutate({ name, filter });
   }
 
+  /**
+   * Whether the queue carries any narrowing at all.
+   *
+   * The filter bar exists only when this is true. On a first run or an empty
+   * queue every narrowing control is inert, so none of them is rendered.
+   */
+  const narrowed = surface === "queue" && (filter !== "all" || queryText.trim().length > 0);
+  const hasRepositories = (connectedRepos?.length ?? 0) > 0;
+  const queueIsEmpty = !isLoading && filteredIssues.length === 0;
+  /**
+   * Where the cursor sits, in the user's terms.
+   *
+   * The one thing the footer carries that cannot live anywhere else: how far
+   * through the queue this burst has reached. The key list moved to the
+   * palette and the overlay, because a permanent list of six keys was the
+   * third copy of the same reference.
+   */
+  const positionLabel =
+    selectedIndex >= 0 && filteredIssues.length > 0
+      ? `${selectedIndex + 1} of ${filteredIssues.length}`
+      : null;
+  /**
+   * An empty queue owns the whole content width.
+   *
+   * There is nothing to read, so a reading pane can only repeat the queue's
+   * apology on the other half of the screen. Collapsing it is a structural
+   * rule, not a copy change.
+   */
+  const showReadingPane = !queueIsEmpty || surface !== "queue";
+
   return (
     <div
       className={cn(
         "triage-inbox flex h-full min-h-0 flex-col",
         currentIssue && detailOpen && mobileDetailOpen && "has-selection"
       )}
+      data-density={density}
+      // The dev fixture chip docks to the top-right; this hides it once a phone
+      // is reading an issue, where the chip would sit on the composer.
+      data-detail-open={currentIssue && detailOpen && mobileDetailOpen ? "true" : "false"}
     >
-      {/* Toolbar */}
-      <div className="inbox-toolbar flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-6 py-4">
-        <div className="inbox-heading flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="mr-1 shrink-0 text-xl font-semibold tracking-tight">Inbox</h1>
+      {/* Toolbar: one row of identity plus the controls that can act. */}
+      <div className="inbox-toolbar">
+        <div className="flex min-w-0 shrink-0 items-center gap-3">
+          <h1 className="shrink-0 text-xl font-semibold tracking-tight">Inbox</h1>
           {issues && surface === "queue" && (
-            <span className="hidden shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground sm:inline">
+            <Machine
+              className={cn(
+                "hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:inline",
+                isFetching && "opacity-60"
+              )}
+              aria-live="polite"
+            >
               {filteredIssues.length === issues.length
                 ? `${issues.length} issue${issues.length === 1 ? "" : "s"}`
                 : `${filteredIssues.length} of ${issues.length}`}
-            </span>
+            </Machine>
           )}
           {/* The surface switch belongs with the page identity, not with the
               narrowing controls: Queue and Follow-ups are two lists of the same
@@ -446,16 +491,13 @@ export function InboxView() {
             }}
           />
         </div>
-        <div
-          className="inbox-controls flex min-w-0 flex-wrap items-center gap-2"
-          role="toolbar"
-          aria-label="Inbox controls"
-        >
+
+        <div className="inbox-controls" role="toolbar" aria-label="Inbox controls">
           {/* The queue filters and the follow-up list are alternatives, not
               layers: a follow-up row can be dismissed, snoozed, or closed, so
               applying the queue's filter to it would hide the rows the queue
               exists to surface. The controls hide rather than sit inert. */}
-          {surface === "queue" ? (
+          {surface === "queue" && !queueIsEmpty ? (
             <>
               <span id="issue-search-help" className="sr-only">
                 Narrow the queue by label, author, or issue number. Use label:bug, author:nadia, or
@@ -469,12 +511,13 @@ export function InboxView() {
                 title="Filter by label, author, or issue number: label:bug, author:nadia, #123"
                 value={queryText}
                 onChange={(event) => setQueryText(event.target.value)}
-                className="inbox-search h-9 w-full min-w-[12rem] max-w-[20rem] flex-1 text-sm"
+                className="inbox-search h-8 text-sm"
               />
               <SelectField
                 aria-label="Sort issues"
                 value={sort}
                 onChange={(event) => setSort(event.target.value as IssueSort)}
+                className="h-8"
               >
                 {ISSUE_SORTS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -490,6 +533,7 @@ export function InboxView() {
                   setSavedViewId("");
                   clearSelection();
                 }}
+                className="h-8"
               >
                 {ISSUE_FILTERS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -498,11 +542,11 @@ export function InboxView() {
                 ))}
               </SelectField>
               {savedViews && savedViews.length > 0 && (
-                <div className="hidden sm:block">
+                <div className="hidden xl:block">
                   <SelectField
-                    aria-label="Saved views"
+                    aria-label="Saved filters"
                     value={savedViewId}
-                    className="w-full max-w-[9rem] xl:max-w-[12rem]"
+                    className="h-8 max-w-[9rem]"
                     onChange={(event) => {
                       const id = event.target.value;
                       setSavedViewId(id);
@@ -513,7 +557,7 @@ export function InboxView() {
                       }
                     }}
                   >
-                    <option value="">Saved views</option>
+                    <option value="">Saved filters</option>
                     {savedViews.map((view) => (
                       <option key={view.id} value={view.id}>
                         {view.name}
@@ -522,54 +566,91 @@ export function InboxView() {
                   </SelectField>
                 </div>
               )}
+              {namingView ? (
+                <input
+                  autoFocus
+                  value={viewName}
+                  aria-label="Name this filter"
+                  placeholder="Name this filter"
+                  onChange={(event) => setViewName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitViewName();
+                    }
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setNamingView(false);
+                      setViewName("");
+                    }
+                  }}
+                  className="h-8 min-w-0 w-full max-w-40 rounded-md border border-input bg-card px-2 text-xs placeholder:text-muted-foreground focus-visible:outline-none sm:w-40"
+                />
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden h-8 w-8 shrink-0 px-0 text-muted-foreground lg:inline-flex"
+                  title="Save the current search and filter"
+                  aria-label="Save the current search and filter"
+                  onClick={() => {
+                    setViewName("");
+                    setNamingView(true);
+                  }}
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </>
           ) : null}
-          {surface === "queue" &&
-            (namingView ? (
-              <input
-                autoFocus
-                value={viewName}
-                aria-label="Name this view"
-                placeholder="Name this view"
-                onChange={(event) => setViewName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commitViewName();
-                  }
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    setNamingView(false);
-                    setViewName("");
-                  }
-                }}
-                className="h-9 min-w-0 max-w-full w-full sm:w-44 rounded-md border border-input bg-background px-2 text-xs placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none"
-              />
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden h-9 w-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground sm:inline-flex xl:w-auto"
-                title="Save the current filter as a view"
-                onClick={() => {
-                  setViewName("");
-                  setNamingView(true);
-                }}
-              >
-                <BookmarkPlus className="h-3.5 w-3.5" />
-                <span className="sr-only xl:not-sr-only">Save view</span>
-              </Button>
-            ))}
-        </div>
 
-        <div className="inbox-sync">
-          <SyncStatus />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* Density is a property of the queue, so it appears only when
+                there is a queue to set it for. */}
+            {!queueIsEmpty && <DensityControl />}
+            <SyncStatus />
+          </div>
         </div>
       </div>
 
-      {/* Split pane */}
+      {/* The filter bar appears only when it carries state, and each chip is
+          removable. This is what keeps an empty or caught-up queue free of
+          controls that cannot act on anything. */}
+      {narrowed && !queueIsEmpty && (
+        <div className="filter-bar" role="group" aria-label="Active filters">
+          <span className="shrink-0 text-muted-foreground">Narrowed by</span>
+          {queryText.trim() && (
+            <FilterChip
+              label={`Search “${queryText.trim()}”`}
+              onRemove={() => setQueryText("")}
+              removeLabel="Clear search"
+            />
+          )}
+          {filter !== "all" && (
+            <FilterChip
+              label={activeFilterLabel}
+              onRemove={() => {
+                setFilter("all");
+                setSavedViewId("");
+              }}
+              removeLabel={`Clear the ${activeFilterLabel} filter`}
+            />
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs text-muted-foreground"
+            onClick={clearNarrowing}
+          >
+            Clear all
+          </Button>
+        </div>
+      )}
+
+      {/* Split pane. An empty queue has no reading pane, so the list owns the
+          content width instead of two panes repeating the same absence. */}
       <ResizablePanelGroup orientation="horizontal" className="triage-panels min-h-0 flex-1">
-        <ResizablePanel defaultSize="42%" minSize="28%">
+        <ResizablePanel defaultSize={showReadingPane ? "42%" : "100%"} minSize="28%">
           <div className="flex h-full min-h-0 flex-col">
             <div className="min-h-0 flex-1">
               {surface === "queue" ? (
@@ -583,6 +664,9 @@ export function InboxView() {
                   repoNames={repoNames}
                   narrowedBy={narrowedBy}
                   onClearNarrowing={clearNarrowing}
+                  error={error}
+                  onRetry={() => void refetch()}
+                  hasRepositories={hasRepositories}
                 />
               ) : (
                 <FollowUpView onOpenIssue={handleOpenFollowUp} />
@@ -666,30 +750,34 @@ export function InboxView() {
                 </div>
               </div>
             ) : surface === "queue" && filteredIssues.length > 0 ? (
-              <QueueShortcuts onSelectAll={selectAllVisible} />
+              <QueueShortcuts position={positionLabel} onSelectAll={selectAllVisible} />
             ) : null}
           </div>
         </ResizablePanel>
-        <ResizableHandle withHandle />
-        <ResizablePanel defaultSize="58%" minSize="32%">
-          <IssueDetail
-            issue={detailOpen ? currentIssue : null}
-            repoNames={repoNames}
-            emptyTitle={detailOpen ? "No issue selected" : "Details closed"}
-            emptyDescription={detailEmptyDescription}
-            triagePaused={surface === "follow-ups"}
-            // A pinned follow-up is not a queue row, so the keyboard dispatcher
-            // has no current issue and `c` cannot fire for it.
-            shortcutTarget={currentIssue !== null && currentIssue === queueIssue}
-            onClose={() => {
-              // Closing the pane no longer clears the cursor: the row stays
-              // selected and the next j/k moves from it.
-              setPinnedIssue(null);
-              setDetailOpen(false);
-              setMobileDetailOpen(false);
-            }}
-          />
-        </ResizablePanel>
+        {showReadingPane && (
+          <>
+            <ResizableHandle withHandle />
+            <ResizablePanel defaultSize="58%" minSize="32%">
+              <IssueDetail
+                issue={detailOpen ? currentIssue : null}
+                repoNames={repoNames}
+                emptyTitle={detailOpen ? "No issue selected" : "Details closed"}
+                emptyDescription={detailEmptyDescription}
+                triagePaused={surface === "follow-ups"}
+                // A pinned follow-up is not a queue row, so the keyboard dispatcher
+                // has no current issue and `c` cannot fire for it.
+                shortcutTarget={currentIssue !== null && currentIssue === queueIssue}
+                onClose={() => {
+                  // Closing the pane no longer clears the cursor: the row stays
+                  // selected and the next j/k moves from it.
+                  setPinnedIssue(null);
+                  setDetailOpen(false);
+                  setMobileDetailOpen(false);
+                }}
+              />
+            </ResizablePanel>
+          </>
+        )}
       </ResizablePanelGroup>
 
       {/* The follow-up list owns the whole pane on phones. `has-selection` hides

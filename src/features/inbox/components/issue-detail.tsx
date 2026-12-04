@@ -30,6 +30,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -37,6 +38,7 @@ import { SelectField } from "@/components/select-field";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/empty-state";
+import { Machine } from "@/components/machine";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { IssueWithTriage, IssueDetail } from "@/features/inbox/use-issues";
 import { useIssue } from "@/features/inbox/use-issues";
@@ -185,9 +187,9 @@ export function IssueDetail({
   return (
     <div className="issue-detail flex h-full min-w-0 flex-col bg-card">
       {/* Header */}
-      <div className="relative flex shrink-0 items-start gap-3 border-b px-5 py-4">
+      <div className="relative flex shrink-0 items-start gap-3 border-b px-4 py-3 sm:px-5 sm:py-4">
         <div className="min-w-0 flex-1">
-          <div className="flex min-h-0 items-center gap-2 pr-20">
+          <div className="flex min-h-0 min-w-0 items-center gap-2 pr-20">
             <CircleDot
               className={cn(
                 "h-4 w-4 shrink-0",
@@ -199,17 +201,17 @@ export function IssueDetail({
             <span className="sr-only">
               {resolvedIssue.state === "open" ? "Open issue" : "Closed issue"}
             </span>
-            <span className="font-mono text-xs text-muted-foreground">#{issue.number}</span>
+            <Machine className="shrink-0 text-xs text-muted-foreground">#{issue.number}</Machine>
             {repoName && (
               <span
-                className="min-w-0 max-w-[26rem] truncate font-mono text-xs text-muted-foreground"
+                className="min-w-0 truncate font-mono text-xs text-muted-foreground"
                 title={repoName}
               >
                 {shortenRepoName(repoName, 56)}
               </span>
             )}
             {isSnoozed && (
-              <Badge variant="secondary" className="gap-1 text-xs leading-4">
+              <Badge variant="secondary" className="shrink-0 gap-1 text-xs leading-4">
                 <Clock className="h-3 w-3" />
                 {snoozeTimeLeft(currentIssue.triage!.snoozedUntil!)}
               </Badge>
@@ -219,7 +221,7 @@ export function IssueDetail({
               tooltip, while the description keeps the height a six-line title
               used to take. */}
           <h2
-            className="issue-detail-title mt-2 line-clamp-2 max-w-[52ch] font-semibold leading-snug tracking-[-0.025em]"
+            className="issue-detail-title mt-2 line-clamp-2 max-w-[52ch] font-semibold leading-snug"
             title={resolvedIssue.title}
           >
             {resolvedIssue.title}
@@ -252,14 +254,14 @@ export function IssueDetail({
             </span>
           </div>
         </div>
-        <div className="absolute right-4 top-4 flex shrink-0 items-center gap-1">
-          <Button variant="ghost" size="icon" asChild>
+        <div className="absolute right-2 top-2 flex shrink-0 items-center gap-0.5 sm:right-4 sm:top-4">
+          <Button variant="ghost" size="icon-sm" asChild>
             <a href={resolvedIssue.url} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-4 w-4" />
               <span className="sr-only">Open issue on the provider</span>
             </a>
           </Button>
-          <Button variant="ghost" size="icon" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" onClick={onClose}>
             <X className="h-4 w-4" />
             <span className="sr-only">Close details</span>
           </Button>
@@ -338,15 +340,10 @@ export function IssueDetail({
 
               {/* Deliberately not a snooze variant: waiting for a reply is an
               explicit state that survives a snooze expiring, and it is what the
-              follow-up queue lists. */}
-              <FollowUpControl issueId={issue.id} showShortcut={shortcutTarget} />
-
-              {/* The four remaining triage actions share one entry point. Seven
-              equal-weight buttons made the pane look like a toolbar and pushed
-              the description out of the viewport; the menu keeps every action
-              and its shortcut one click away. A pinned follow-up keeps the
-              actions but hides the hints, since `l`, `a`, `s` and `p` need a
-              visible queue row. */}
+              follow-up queue lists. It sits inside More because arming a wait is
+              a rarer decision than dismiss or close, and five equal-weight
+              buttons for one choice is the Hick's-law cost this bar exists to
+              avoid. Its `w` binding still works from the queue. */}
               <DropdownMenu onOpenChange={setTriageMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2 text-xs">
@@ -354,7 +351,13 @@ export function IssueDetail({
                     More
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-52">
+                <DropdownMenuContent align="start" className="w-56">
+                  <FollowUpControl
+                    issueId={issue.id}
+                    showShortcut={shortcutTarget}
+                    variant="menu-item"
+                  />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setLabelPickerOpen(true)}>
                     <Tag className="h-3.5 w-3.5" />
                     Edit labels
@@ -372,7 +375,7 @@ export function IssueDetail({
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setPresetPickerOpen(true)}>
                     <Layers className="h-3.5 w-3.5" />
-                    Apply a preset
+                    Use a saved decision
                     {shortcutTarget && <ShortcutKbd id="presets" className="ml-auto" />}
                   </DropdownMenuItem>
                 </DropdownMenuContent>

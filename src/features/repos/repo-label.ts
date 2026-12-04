@@ -4,7 +4,7 @@
  * Pure helpers for naming a repository in the queue and the reading pane.
  *
  * A provider's `fullName` is machine data and can be longer than either column:
- * a GitLab subgroup path reached 78 characters in the worst-case fixtures. The
+ * a GitLab subgroup path reaches 87 characters in the worst-case fixtures. The
  * row needs both ends, the group and the repository suffix that tells similar
  * repos apart, so a plain trailing ellipsis is not enough. These helpers
  * shorten the middle while keeping the ends.
@@ -69,4 +69,22 @@ export function shortenRepoName(fullName: string, max = 40): string {
  */
 export function repoNameMap(repos: ReadonlyArray<{ id: string; fullName: string }>) {
   return new Map(repos.map((repo) => [repo.id, repo.fullName]));
+}
+
+/**
+ * The part of a repository name that distinguishes it from its siblings.
+ *
+ * A sidebar listing many repositories from one organization prints a column of
+ * identical truncated owners (`group/su…subgroup/project-wit…`) because middle
+ * truncation spends its budget on the part they share. What differs is the
+ * tail, so the sidebar uses the repository name and keeps the owner in the
+ * tooltip and on the repositories page.
+ *
+ * @param fullName - `owner/repo`, or a GitLab `group/subgroup/repo` path.
+ * @returns The final path segment.
+ */
+export function repoShortName(fullName: string): string {
+  const separator = fullName.lastIndexOf("/");
+  if (separator < 0 || separator === fullName.length - 1) return fullName;
+  return fullName.slice(separator + 1);
 }

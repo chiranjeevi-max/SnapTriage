@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Inbox, FolderGit2, Settings, Keyboard } from "lucide-react";
+import { Inbox, FolderGit2, Settings, Keyboard, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/brand";
 import { UserMenu } from "@/features/auth/components/user-menu";
@@ -17,8 +17,11 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useKeyboardStore } from "@/features/keyboard";
+import { CommandPalette } from "@/features/keyboard";
+import { DensityControl } from "@/features/inbox/components/density-control";
 import { useConnectedRepos } from "@/features/repos/use-connected-repos";
-import { shortenRepoName } from "@/features/repos/repo-label";
+import { repoShortName } from "@/features/repos/repo-label";
+import { Machine } from "@/components/machine";
 import { GitLabIcon } from "@/components/icons/gitlab-icon";
 import { GitHubIcon } from "@/components/icons/github-icon";
 
@@ -36,6 +39,7 @@ const navItems = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const toggleOverlay = useKeyboardStore((s) => s.toggleOverlay);
+  const setPaletteOpen = useKeyboardStore((s) => s.setPaletteOpen);
 
   const { data: repos = [] } = useConnectedRepos();
 
@@ -73,29 +77,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Connected repos */}
         {repos.length > 0 && (
           <div className="app-repositories">
-            <p className="mb-3 flex items-center justify-between px-3 text-xs font-medium text-muted-foreground">
-              Repos <span className="font-mono tabular-nums">{repos.length}</span>
+            <p className="mb-2 flex items-center justify-between px-2 text-[11px] font-medium text-muted-foreground">
+              Repositories <Machine>{repos.length}</Machine>
             </p>
-            <div className="space-y-0.5">
+            <div className="space-y-px">
               {repos.map((repo) => (
                 <div
                   key={repo.id}
-                  className="flex min-w-0 items-start gap-2.5 rounded-md px-3 py-2 text-xs text-muted-foreground"
+                  className="flex min-w-0 items-center gap-2 rounded px-2 py-1 text-[11px] text-muted-foreground"
+                  title={repo.fullName}
                 >
                   {repo.provider === "github" ? (
-                    <GitHubIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <GitHubIcon className="h-3 w-3 shrink-0" />
                   ) : (
-                    <GitLabIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <GitLabIcon className="h-3 w-3 shrink-0" />
                   )}
-                  {/* One line, both ends visible. The full path is in the
-                      title and on /repos; wrapping a 78-character slug into
-                      five lines made the sidebar unreadable. */}
-                  <span
-                    className="min-w-0 font-mono leading-relaxed"
-                    title={repo.fullName}
-                    aria-label={repo.fullName}
-                  >
-                    {shortenRepoName(repo.fullName, 22)}
+                  {/* The tail of the slug, not the head: `acme/core-api` and
+                      `acme/web-client` differ at the end, so truncating the
+                      middle of 12 similar slugs produced 12 identical strings.
+                      The owner is recoverable from the title and /repos. */}
+                  <span className="min-w-0 flex-1 truncate font-mono" aria-label={repo.fullName}>
+                    {repoShortName(repo.fullName)}
                   </span>
                 </div>
               ))}
@@ -107,15 +109,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="app-sidebar-footer">
           <div className="flex items-center justify-between">
             <UserMenu />
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5">
+              <DensityControl />
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={toggleOverlay}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-8 w-8 text-muted-foreground"
+                    onClick={() => setPaletteOpen(true)}
+                    aria-label="Command palette"
+                  >
+                    <Search className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Commands <span className="ml-1 font-mono">⌘K</span>
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-8 w-8 text-muted-foreground"
+                    onClick={toggleOverlay}
+                  >
                     <Keyboard className="h-4 w-4" />
                     <span className="sr-only">Keyboard shortcuts</span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="top">Keyboard shortcuts (?)</TooltipContent>
+                <TooltipContent side="top">
+                  Keyboard shortcuts <span className="ml-1 font-mono">?</span>
+                </TooltipContent>
               </Tooltip>
               <ThemeToggle />
             </div>
@@ -127,6 +153,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main id="main-content" className="app-shell-content">
         {children}
       </main>
+
+      {/* The palette lives in the shell, so every authenticated route has it. */}
+      <CommandPalette />
     </div>
   );
 }

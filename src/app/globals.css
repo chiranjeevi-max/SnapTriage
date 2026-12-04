@@ -1,9 +1,6 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
- * nav: adaptive workbench sidebar · signature: keyboard queue and reading pane · states: existing loading, empty, error and full
- * axes: pale-neutral/geist/semantic-data · posture: restrained · finish-review: subagent, two findings corrected · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V4 · weakest: H, separate queue navigation from issue actions */
-/* Hallmark · waive 39b · live inbox options contain two lines of issue data; the small fixture control is development-only · taller queue rows preserve readable titles and repository identities */
-/* Hallmark · answered F18 · shadcn data-slot attributes mark UI primitives, not photograph slots; the icon controls keep their intended dimensions */
+/* SnapTriage workbench: fixed rail, title-led rows, monochrome chrome, colour only for data.
+ * Tokens are in tokens.css; the rules behind the row geometry and density are in design.md.
+ */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -11,6 +8,11 @@
 @import "./base.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
+
+/* Pointer capability, not viewport width: a touchscreen laptop is wide and has
+   no hover, and a narrow window on a desktop does. Used for affordances that
+   must not paint themselves on a device that cannot reveal them. */
+@custom-variant pointer-fine (@media (pointer: fine));
 
 @theme inline {
   --color-background: var(--background);
@@ -46,18 +48,19 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: var(--radius-panel);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    /* `outline-ring/50` here set every element's outline colour to a 50% alpha
+       ink, so a focused control's outline inherited about 1.6:1 even after the
+       width and style were corrected. Focus colour belongs to `:focus-visible`
+       only; the default is transparent so nothing paints it by accident. */
+    @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
@@ -81,7 +84,7 @@
        stretching the pane. `overflow-wrap: anywhere` breaks a token only when
        it cannot fit, unlike `word-break: break-all` which would break
        ordinary words mid-syllable. */
-    @apply max-w-full text-sm leading-relaxed [contain:inline-size] [overflow-wrap:anywhere];
+    @apply max-w-full text-base leading-relaxed [contain:inline-size] [overflow-wrap:anywhere];
   }
   .issue-body > *:first-child {
     @apply mt-0;
@@ -90,7 +93,7 @@
     @apply mb-0;
   }
   .issue-body h1 {
-    @apply mb-2 mt-5 text-[1.0625rem] font-semibold tracking-[-0.01em];
+    @apply mb-2 mt-5 text-[1.0625rem] font-semibold tracking-[-0.011em];
   }
   .issue-body h2 {
     @apply mb-2 mt-5 text-[0.9375rem] font-semibold;
@@ -130,11 +133,15 @@
   .issue-body table {
     /* A table lays itself out at its preferred width, which a long cell can
        push far past the pane. As a block it can scroll on its own axis while
-       the body stays exactly as wide as the pane. */
+       the body stays exactly as wide as the pane. `min-width: max-content`
+       keeps a narrow phone width from collapsing the table into one word per
+       column, which made headers read "Provid / er". */
     @apply my-3 block max-w-full overflow-x-auto border-collapse text-left text-xs;
+    min-width: max-content;
   }
   .issue-body th {
     @apply border-b px-2 py-1 font-medium;
+    white-space: nowrap;
   }
   .issue-body td {
     @apply border-b px-2 py-1;
@@ -147,14 +154,7 @@
   }
 }
 
-/* Translucent chrome turns solid when the reader asks for less transparency. */
-@media (prefers-reduced-transparency: reduce) {
-  .landing-chrome {
-    background-color: var(--background) !important;
-    backdrop-filter: none !important;
-  }
-}
-/* Shared workbench composition. The shell stays capped on wide displays. */
+/* ── Workbench shell ─────────────────────────────────────────────────────── */
 @layer components {
   .app-shell {
     display: flex;
@@ -175,44 +175,48 @@
   }
   .app-brand {
     display: flex;
-    min-height: 88px;
+    min-height: 56px;
     align-items: center;
-    padding-inline: var(--space-lg);
+    padding-inline: var(--space-md);
   }
   .app-navigation {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2xs);
-    padding-inline: var(--space-sm);
-    padding-bottom: var(--space-lg);
+    gap: 2px;
+    padding-inline: var(--space-2);
+    padding-bottom: var(--space-3);
   }
   .app-nav-link {
     display: flex;
-    min-height: 40px;
+    min-height: 32px;
     align-items: center;
-    gap: var(--space-sm);
-    padding: var(--space-xs) var(--space-sm);
-    border: 1px solid transparent;
-    border-radius: var(--radius);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-control);
     font-size: var(--text-sm);
+    color: var(--muted-foreground);
     transition:
-      background-color var(--dur-micro),
-      color var(--dur-micro);
+      background-color var(--dur-fast),
+      color var(--dur-fast);
+  }
+  .app-nav-link:hover {
+    background: var(--sidebar-accent);
+    color: var(--foreground);
   }
   .app-nav-link.is-active {
-    border-color: var(--border);
     background: var(--card);
-    box-shadow: var(--shadow-control);
+    color: var(--foreground);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .app-repositories {
     min-height: 0;
     overflow-y: auto;
     border-top: 1px solid var(--border);
-    padding: var(--space-lg) var(--space-sm);
+    padding: var(--space-3) var(--space-2);
   }
   .app-sidebar-footer {
     margin-top: auto;
-    padding: var(--space-md);
+    padding: var(--space-2);
     border-top: 1px solid var(--border);
   }
   .app-shell-content {
@@ -221,51 +225,198 @@
     flex: 1;
     overflow-y: auto;
   }
+
+  /* ── Inbox toolbar: one row, 48px ─────────────────────────────────────── */
+  .inbox-toolbar {
+    display: flex;
+    min-height: var(--toolbar-height);
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--space-3);
+    border-bottom: 1px solid var(--border);
+    padding-inline: var(--space-md);
+  }
   .inbox-controls {
-    /* The narrowing controls own a row at every desktop width. One row only
-       fits while the count is short; "1000 of 1000" and a readable search push
-       "Save view" onto a line of its own, which was the wrap this layout exists
-       to remove. */
+    display: flex;
+    min-width: 0;
     flex: 1;
-    order: 3;
-    flex-basis: 100%;
-    padding-top: var(--space-xs);
+    align-items: center;
+    gap: var(--space-2);
   }
-  .inbox-sync {
-    margin-left: auto;
+  .inbox-search {
+    max-width: 20rem;
   }
-  .issue-row:has(.is-selected) {
+
+  /* A filter bar exists only when a narrowing is active. */
+  .filter-bar {
+    display: flex;
+    min-height: 40px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--border);
+    background: var(--muted);
+    padding: var(--space-1) var(--space-md);
+    font-size: var(--text-xs);
+  }
+
+  /* ── Queue rows: fixed rail, title-led, 52/40/64 ──────────────────────── */
+  .queue-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    border-bottom: 1px solid var(--border);
+    padding-inline: var(--space-md);
+    /* The row is exactly the density height, hairline included: `border-box`
+       with an explicit height means the 1px rule is part of the 52, not added
+       to it. Padding then distributes the remainder around the text. */
+    height: var(--queue-row-height, 52px);
+    padding-block: var(--queue-row-pad, 8px);
+    overflow: hidden;
+    content-visibility: auto;
+    contain-intrinsic-size: var(--queue-row-height, 52px);
+    transition: background-color var(--dur-instant);
+  }
+  .queue-rail {
+    display: flex;
+    width: var(--row-rail);
+    flex-shrink: 0;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding-top: 1px;
+  }
+  .queue-main {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .queue-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--queue-title-lines, 1);
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    line-height: 20px;
+    color: var(--foreground);
+  }
+  .queue-meta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-micro);
+    line-height: 16px;
+    color: var(--muted-foreground);
+  }
+  .queue-meta-repo {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-geist-mono);
+  }
+  .queue-meta-age {
+    width: 3rem;
+    flex-shrink: 0;
+    text-align: right;
+    font-family: var(--font-geist-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .queue-row[data-selected="true"] {
     background: var(--selection-surface);
     box-shadow: inset 2px 0 var(--selection-rule);
   }
-  .issue-row-button.is-selected {
-    background: var(--selection-surface);
+  /* Held writes are the only state a row can carry besides selection. A
+     rejected write never leaves a row mark: the provider's rejection surfaces
+     in the pane, and the row reverts, so there is nothing to paint here. */
+  .queue-row[data-held="true"] {
+    box-shadow: inset 2px 0 var(--warning);
   }
-  .issue-row-button:focus-visible {
+  .queue-row[data-selected="true"][data-held="true"] {
+    background: var(--selection-surface);
+    box-shadow:
+      inset 2px 0 var(--selection-rule),
+      inset 4px 0 var(--warning);
+  }
+  .queue-row:hover:not([data-selected="true"]) {
+    background: color-mix(in oklab, var(--muted) 60%, transparent);
+  }
+  .queue-row-button:focus-visible {
     position: relative;
     z-index: var(--z-base);
     outline-offset: -3px;
   }
-  .issue-body {
-    font-size: 0.9375rem;
-    line-height: 1.7;
+
+  /* The rail chip. 11px/16px, fixed width, so the title never moves. */
+  .queue-priority {
+    display: inline-flex;
+    height: 16px;
+    min-width: 26px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    font-family: var(--font-geist-mono);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.01em;
   }
+  .queue-priority[data-priority="0"] {
+    background: var(--priority-p0-surface);
+    color: var(--priority-p0-text);
+  }
+  .queue-priority[data-priority="1"] {
+    background: var(--priority-p1-surface);
+    color: var(--priority-p1-text);
+  }
+  .queue-priority[data-priority="2"] {
+    background: var(--priority-p2-surface);
+    color: var(--priority-p2-text);
+  }
+  .queue-priority[data-priority="3"] {
+    background: var(--priority-p3-surface);
+    color: var(--priority-p3-text);
+  }
+
+  /* Density is a property of the queue only. */
+  [data-density="comfortable"] {
+    --queue-row-height: var(--row-height-comfortable);
+    --queue-row-pad: 10px;
+    --queue-title-lines: 2;
+  }
+  [data-density="compact"] {
+    --queue-row-height: var(--row-height-compact);
+    --queue-row-pad: 8px;
+    --queue-title-lines: 1;
+  }
+  [data-density="dense"] {
+    --queue-row-height: var(--row-height-dense);
+    --queue-row-pad: 6px;
+    --queue-title-lines: 1;
+  }
+  [data-density="dense"] .queue-meta-author {
+    display: none;
+  }
+
   .issue-detail {
     container-type: inline-size;
     overflow: hidden;
   }
   .issue-detail-title {
-    /* Caps below the six-line display lockup the old clamp produced. The title
-       stays the largest object in the pane, but at 24px rather than 27.6px so a
-       long title cannot outgrow the page heading by half again. */
-    font-size: clamp(var(--text-lg), 4cqi, 1.5rem);
+    font-size: clamp(var(--text-lg), 2.2cqi, var(--text-xl));
+    line-height: 1.3;
+    letter-spacing: -0.014em;
   }
 }
 
 @layer base {
   :focus-visible {
     outline: 2px solid var(--foreground);
-    outline-offset: 3px;
+    outline-offset: 2px;
     transition-duration: 0s;
   }
   button:disabled,
@@ -285,6 +436,24 @@
   }
 }
 
+/* The shell keeps its sidebar beside the content above the rail breakpoint and
+   turns it into a horizontal bar below it. */
+@media (max-width: 64rem) {
+  .app-sidebar {
+    flex-basis: var(--sidebar-rail);
+  }
+  .app-brand {
+    padding-inline: var(--space-2);
+  }
+  .app-nav-link span,
+  .app-repositories {
+    display: none;
+  }
+  .app-nav-link {
+    justify-content: center;
+  }
+}
+
 @media (max-width: 60rem) {
   .app-shell {
     flex-direction: column;
@@ -298,35 +467,33 @@
     border-bottom: 1px solid var(--border);
   }
   .app-brand {
-    min-height: 64px;
-    padding-inline: var(--space-md);
+    min-height: 56px;
+    padding-inline: var(--space-3);
+  }
+  .app-nav-link span {
+    display: inline;
   }
   .app-sidebar-footer {
     grid-column: 2;
     grid-row: 1;
     margin: 0;
-    padding: var(--space-xs);
+    padding: var(--space-1);
     border: 0;
   }
   .app-navigation {
     grid-column: 1 / -1;
     flex-direction: row;
-    padding: 0 var(--space-xs) var(--space-xs);
+    padding: 0 var(--space-2) var(--space-2);
   }
   .app-nav-link {
     flex: 1;
     justify-content: center;
-  }
-  .app-repositories {
-    display: none;
   }
 }
 
 /* Touch raises the controls to the 44px floor. Screen size is not the signal:
    a touchscreen laptop has a coarse pointer at desktop width. */
 @media (pointer: coarse) {
-  /* A switch's track is sized by its own geometry; the 44px floor stretches
-     the track and pushes the checked thumb past its edge. */
   .app-shell button:not([role="switch"]),
   .app-shell input,
   .app-shell select,
@@ -341,9 +508,6 @@
   [data-slot="dialog-content"] a[data-slot="button"],
   [data-slot="alert-dialog-content"] button:not([role="switch"]),
   [data-slot="alert-dialog-content"] input,
-  [data-slot="alert-dialog-content"] select,
-  [data-slot="alert-dialog-content"] textarea,
-  [data-slot="alert-dialog-content"] a[data-slot="button"],
   [data-slot="command-input"],
   [data-slot="dropdown-menu-item"] {
     min-height: 44px;
@@ -353,18 +517,21 @@
   [data-slot="alert-dialog-content"] button:not([role="switch"]) {
     min-width: 44px;
   }
-  .issue-row input[type="checkbox"] {
+  .queue-row {
+    --queue-row-height: var(--row-height-comfortable);
+    --queue-row-pad: 10px;
+    --queue-title-lines: 2;
+  }
+  .queue-row input[type="checkbox"] {
     width: 24px;
     height: 24px;
     min-height: 24px;
-    margin-top: 10px;
   }
 }
 
-/* Focus is one language: the ink outline. The primitives set `outline-none`
-   and a 50%-opacity ring, which measures about 1.5:1 at rest — below the 3:1
-   focus-appearance floor — while plain buttons got the global ink outline. This
-   unlayered block wins over the utility layer and makes every control match. */
+/* Focus is one language: the ink outline. This unlayered block wins over the
+   utility layer so every control matches, including the ones whose primitives
+   ship a 50%-alpha ring. */
 .app-shell button:focus-visible,
 .app-shell a[data-slot="button"]:focus-visible,
 .app-shell input:focus-visible,
@@ -385,41 +552,87 @@
 [role="menuitem"]:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
+  /* The primitives implement their focus as a `ring`, which is a box-shadow at
+     50% alpha. That is not an outline, so the rule above never replaced it and
+     icon buttons kept a ~1.6:1 halo. Clearing the shadow here leaves exactly one
+     focus language: the ink outline. */
+  box-shadow: none;
 }
-.app-shell .issue-row-button:focus-visible {
+.app-shell .queue-row-button:focus-visible {
   outline-offset: -3px;
+}
+
+/* The palette's search field is the one input whose focus should not draw its
+   own outline: it sits inside a dialog that already frames it, and a 2px ink
+   ring at a 2px offset on a 40px-tall input reads as a second border. The
+   wrapper carries the focus instead, so the affordance stays visible without
+   doubling the chrome. */
+[data-slot="command-input"]:focus-visible {
+  outline: none;
+}
+[data-slot="command-input-wrapper"]:has([data-slot="command-input"]:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+/* Development scaffolding is not part of the product. On a phone it sits at the
+   very top of the viewport, above the app bar, so it covers neither the theme
+   toggle nor the composer, and it steps out of the way entirely while an issue
+   is open. */
+@media (max-width: 39.99rem) {
+  .dev-fixture-chip {
+    top: 0;
+    right: 4px;
+    transform: translateY(-2px);
+  }
+  body:has(.triage-inbox[data-detail-open="true"]) .dev-fixture-chip {
+    display: none;
+  }
+}
+
+/* A disabled control must still be readable. The primitive drops the whole
+   button to 50% opacity, which puts a primary button's label at about 1.2:1 on
+   the card: technically exempt from WCAG, practically a blank grey chip the
+   user cannot read to learn why it is unavailable. Inactive is a colour here,
+   not a transparency. */
+.app-shell button:disabled,
+[data-slot="dialog-content"] button:disabled,
+[data-slot="alert-dialog-content"] button:disabled {
+  opacity: 1;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.app-shell button:disabled svg,
+[data-slot="dialog-content"] button:disabled svg {
+  opacity: 0.9;
 }
 
 @media (max-width: 40rem) {
   .inbox-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-sm);
-    padding: var(--space-md);
-  }
-  .inbox-heading {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .inbox-sync {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .inbox-controls {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    flex-wrap: nowrap;
-  }
-  .inbox-controls:has(input) {
     flex-wrap: wrap;
+    row-gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+  /* A phone has one toolbar row of identity and one row of narrowing. The
+     sync button moves next to the title: it is the only control on that line
+     besides the surface switch, and leaving it in the narrowing row pushed the
+     controls to three lines and 179px of chrome before any issue. */
+  .inbox-controls {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    order: 3;
   }
   .inbox-search {
-    flex-basis: 100%;
     max-width: none;
+    flex-basis: 100%;
   }
-  /* Reading on a phone gets the whole screen under the app bar. The queue
-     toolbar is 199px of narrowing controls with nothing to narrow while one
-     issue is open; the detail's own close button returns to the queue. */
+  /* On a phone the density menu is noise: rows are already 64px for touch. */
+  .inbox-controls > div > [aria-label^="Row density"] {
+    display: none;
+  }
   .triage-inbox.has-selection .inbox-toolbar {
     display: none;
   }
@@ -439,7 +652,21 @@
   .triage-inbox.has-selection .triage-panels > [data-slot="resizable-panel"]:last-child {
     display: flex !important;
   }
-  .issue-row input[type="checkbox"] {
-    opacity: 1;
+  .queue-row {
+    --queue-row-height: var(--row-height-comfortable);
+    --queue-row-pad: 10px;
+    --queue-title-lines: 2;
+  }
+  /* Bulk selection on a phone is the Select all control in the footer, not a
+     checkbox per row: a 14px box is below the touch target floor, and painting
+     one in front of every title costs a control on every line for a decision
+     that is made once. */
+  .queue-row input[type="checkbox"] {
+    display: none;
+  }
+  /* The composer owns the bottom of a phone screen. The dock clears the safe
+     area and keeps Send at 44px so a thumb cannot miss it. */
+  .composer-dock {
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
   }
 }

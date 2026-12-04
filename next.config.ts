@@ -37,6 +37,9 @@ export function securityHeaders() {
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The dev indicator defaults to the bottom-left corner, which on a phone is
+  // inside the reply composer. Keep it, but out of the working area.
+  devIndicators: { position: "top-right" },
   async headers() {
     return [
       {

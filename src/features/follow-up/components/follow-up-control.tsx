@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -41,15 +42,20 @@ const STATE_LABEL: Record<"waiting" | "reviewed" | "stopped", string> = {
 /**
  * Arms a follow-up for the selected issue, or shows the one already there.
  *
- * @param props - `issueId` of the issue in the detail pane, and whether the
- *                `w` hint applies (a pinned follow-up has no queue row).
+ * @param props - `issueId` of the issue in the detail pane, whether the `w`
+ *                hint applies (a pinned follow-up has no queue row), and whether
+ *                to render as a standalone button or as an item inside the
+ *                triage More menu. Both renderings share one click path, so the
+ *                arm/detail/error behaviour cannot drift between them.
  */
 export function FollowUpControl({
   issueId,
   showShortcut = true,
+  variant = "button",
 }: {
   issueId: string;
   showShortcut?: boolean;
+  variant?: "button" | "menu-item";
 }) {
   const { data, isPending, isError } = useFollowUps();
   const action = useFollowUpAction(issueId);
@@ -123,36 +129,59 @@ export function FollowUpControl({
     setDetailsOpen(true);
   }
 
+  const label = state
+    ? entry?.due
+      ? describeFollowUpReason(entry.reason)
+      : STATE_LABEL[state]
+    : "Wait for a reply";
+
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant={state === "waiting" ? "secondary" : "outline"}
-            size="sm"
-            className="h-8 gap-1.5 px-2 text-xs"
-            disabled={action.isPending || isPending || isError}
-            onClick={handleClick}
-          >
-            <BellRing
-              className={cn(
-                "h-3 w-3",
-                entry?.due && "text-foreground",
-                !entry && "text-muted-foreground"
-              )}
-            />
-            {state
-              ? entry?.due
-                ? describeFollowUpReason(entry.reason)
-                : STATE_LABEL[state]
-              : "Wait"}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="flex items-center gap-1.5">
-          <span>{state ? "Follow-up details" : "Wait for a reply"}</span>
-          {showShortcut && <ShortcutKbd id="follow-up" />}
-        </TooltipContent>
-      </Tooltip>
+      {variant === "menu-item" ? (
+        <DropdownMenuItem
+          disabled={action.isPending || isPending || isError}
+          onSelect={() => handleClick()}
+        >
+          <BellRing
+            className={cn(
+              "h-3.5 w-3.5",
+              entry?.due && "text-foreground",
+              !entry && "text-muted-foreground"
+            )}
+          />
+          {label}
+          {showShortcut && <ShortcutKbd id="follow-up" className="ml-auto" />}
+        </DropdownMenuItem>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={state === "waiting" ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-xs"
+              disabled={action.isPending || isPending || isError}
+              onClick={handleClick}
+            >
+              <BellRing
+                className={cn(
+                  "h-3 w-3",
+                  entry?.due && "text-foreground",
+                  !entry && "text-muted-foreground"
+                )}
+              />
+              {state
+                ? entry?.due
+                  ? describeFollowUpReason(entry.reason)
+                  : STATE_LABEL[state]
+                : "Wait"}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="flex items-center gap-1.5">
+            <span>{state ? "Follow-up details" : "Wait for a reply"}</span>
+            {showShortcut && <ShortcutKbd id="follow-up" />}
+          </TooltipContent>
+        </Tooltip>
+      )}
 
       <Dialog
         open={showDetails}

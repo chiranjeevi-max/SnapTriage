@@ -58,7 +58,11 @@ export function DevDataToggle() {
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-2 right-2 z-[100] flex flex-col-reverse items-end gap-1.5"
+      // Development scaffolding has no business sitting on top of the reply
+      // composer, which is the one control on a phone that must never be
+      // obscured. It docks to the top-right under the app bar instead, and the
+      // panel is hidden while an issue is open on a phone.
+      className="dev-fixture-chip fixed right-2 top-2 z-[100] flex flex-col-reverse items-end gap-1.5 sm:bottom-2 sm:top-auto"
       onPointerEnter={() => setExpanded(true)}
       onPointerLeave={handlePointerLeave}
       onFocus={() => setExpanded(true)}
