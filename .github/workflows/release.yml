@@ -23,6 +23,18 @@ jobs:
       - run: npm run build
         env:
           AUTH_SECRET: release-build-secret
+      - name: Check a fresh Docker install
+        run: |
+          cp .env.example .env.local
+          printf '\nAUTH_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.local
+          compose() { docker compose -p snaptriage-release-check -f docker/docker-compose.yml "$@"; }
+          trap 'compose down --volumes' EXIT
+          compose up --build -d
+          if ! curl --fail --silent --show-error --max-time 5 --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3000/login -o /dev/null; then
+            compose logs app migrate
+            exit 1
+          fi
+          compose exec -T app node -e 'const db = require("better-sqlite3")(process.env.SQLITE_PATH, { readonly: true }); db.prepare("SELECT 1 FROM issue LIMIT 1").get();'
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           generate_release_notes: true

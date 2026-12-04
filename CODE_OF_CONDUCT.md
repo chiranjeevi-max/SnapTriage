@@ -58,10 +58,10 @@ representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at [GitHub Discussions](https://github.com/chiranjeevi-max/SnapTriage/discussions)
-
-All complaints will be reviewed and investigated promptly and fairly.
+For abusive, harassing, or otherwise unacceptable behavior on GitHub, use
+[Report content](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+Choose **Report to repository admins** if that option is available, or send the
+report to GitHub Support.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.

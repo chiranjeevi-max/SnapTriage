@@ -1,0 +1,13 @@
+.git
+.env*
+**/.env*
+**/*.pem
+.vercel
+node_modules
+**/node_modules
+.next
+data
+**/*.db*
+coverage
+playwright-report
+test-results
