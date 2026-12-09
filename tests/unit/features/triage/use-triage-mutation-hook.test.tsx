@@ -32,7 +32,12 @@ describe("useTriageMutation history", () => {
     });
     global.fetch = vi.fn(async () => ({
       ok: true,
-      json: async () => ({}),
+      json: async () => ({
+        ok: true,
+        mode: "live",
+        applied: INPUT.payload,
+        inverse: INPUT.previousPayload,
+      }),
     })) as unknown as typeof fetch;
     useUndoStore.getState().clear();
     useKeyboardStore.getState().reset();

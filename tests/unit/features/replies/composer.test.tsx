@@ -654,7 +654,7 @@ describe("Composer", () => {
       // A real selected issue, not an empty list. With `NO_ISSUES` the `l` and
       // `w` handlers bail on their own "no current issue" guard, so the test
       // would pass even if the editable-element check were removed.
-      useKeyboardShortcuts([SHORTCUT_ISSUE]);
+      useKeyboardShortcuts(SHORTCUT_ISSUE);
       return <Composer issue={ISSUE} />;
     }
 
@@ -681,7 +681,7 @@ describe("Composer", () => {
     fireEvent.keyDown(textarea(), { key: "d" });
     fireEvent.keyDown(textarea(), { key: "w" });
 
-    expect(useKeyboardStore.getState().labelPickerOpen).toBe(false);
+    expect(useKeyboardStore.getState().triagePicker).toBeNull();
     expect(useKeyboardStore.getState().followUpArmRequested).toBeNull();
     expect(textarea().value).toBe("lo");
 

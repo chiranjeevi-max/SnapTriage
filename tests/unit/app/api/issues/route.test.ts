@@ -13,10 +13,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PATCH } from "@/app/api/issues/[id]/route";
 import { auth } from "@/auth";
 import { getProviderToken } from "@/features/auth/get-provider-token";
+import { githubProvider } from "@/lib/github";
 import { getProvider } from "@/lib/providers";
 import type { IssueProvider } from "@/lib/provider-interface";
 import { ISSUE_ID, fakeDb, issueRow, repoRow, triageRow } from "../../../support/fake-db";
-import { triageState as triageStateTable } from "@/lib/db/schema";
+import { issues as issuesTable, triageState as triageStateTable } from "@/lib/db/schema";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/features/auth/get-provider-token", () => ({ getProviderToken: vi.fn() }));
@@ -68,6 +69,7 @@ afterEach(() => {
   // Restored here rather than at the end of a test body: a failed assertion
   // would otherwise leave `typedDb.update` throwing for every later test.
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -144,7 +146,12 @@ describe("PATCH /api/issues/:id", () => {
     const res = await patchIssue({ priority: 1, labels: { add: ["bug"] } });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({
+      ok: true,
+      mode: "live",
+      applied: { priority: 1, labels: { add: ["bug"] } },
+      inverse: { priority: 3, labels: { add: [], remove: ["bug"] } },
+    });
 
     const log = fakeDb.state.log;
     const providerIndex = log.indexOf("provider:updateIssue");
@@ -197,7 +204,13 @@ describe("PATCH /api/issues/:id", () => {
     const res = await patchIssue({ priority: 2, labels: { add: ["bug"] } });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({
+      ok: true,
+      mode: "batch",
+      applied: { priority: 2, labels: { add: ["bug"] } },
+      inverse: { priority: null, labels: { add: [], remove: ["bug"] } },
+      pendingChanges: { labels: { add: ["bug"], remove: [] } },
+    });
     expect(mockGetProvider).not.toHaveBeenCalled();
     expect(fakeDb.state.rows.triage_state[0].batchPending).toBe(true);
     expect(fakeDb.state.rows.triage_state[0].pendingChanges).toEqual({
@@ -234,6 +247,23 @@ describe("PATCH /api/issues/:id", () => {
     expect(staged.assignees?.add ?? []).toContain("octocat");
   });
 
+  it("undoes a staged write to the previous staged values", async () => {
+    fakeDb.state.rows.repo.push(repoRow({ syncMode: "batch" }));
+    fakeDb.state.rows.issue.push(issueRow({ labels: ["bug"], state: "open" }));
+    const pending = { labels: { add: [], remove: ["bug"] }, state: "closed" as const };
+    fakeDb.state.rows.triage_state.push(triageRow({ batchPending: true, pendingChanges: pending }));
+
+    const stage = await patchIssue({ labels: { add: ["bug"] }, state: "open" });
+    expect(stage.status).toBe(200);
+    expect(stage.body).toMatchObject({ mode: "batch", inverse: pending });
+
+    const { inverse } = stage.body as { inverse: typeof pending };
+    const undo = await patchIssue({ ...inverse, batch: true });
+    expect(undo.status).toBe(200);
+    expect(fakeDb.state.rows.triage_state[0].pendingChanges).toEqual(pending);
+    expect(mockGetProvider).not.toHaveBeenCalled();
+  });
+
   /**
    * @target PATCH /api/issues/:id
    * @dependencies applyTriage
@@ -265,10 +295,72 @@ describe("PATCH /api/issues/:id", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       ok: true,
-      warning: expect.stringContaining("accepted the change") as unknown as string,
+      mode: "live",
+      applied: { priority: 0, labels: { add: ["bug"] } },
+      inverse: { priority: 3, labels: { add: [], remove: ["bug"] } },
+      warning: expect.stringContaining("accepted the change"),
     });
     expect(updateIssue).toHaveBeenCalledTimes(1);
     expect(fakeDb.state.rows.issue[0].labels).toEqual(["bug"]);
+  });
+
+  it("undoes a live label removal after an earlier cache write failed", async () => {
+    fakeDb.state.rows.repo.push(repoRow());
+    fakeDb.state.rows.issue.push(issueRow());
+    mockGetProvider.mockReturnValue(githubProvider);
+
+    const upstreamLabels = new Set<string>(["needs-repro"]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const path = new URL(input).pathname;
+        if (path === "/repos/octo/repo/issues/7" && !init?.method) {
+          return Response.json({
+            labels: [...upstreamLabels].map((name) => ({ name })),
+            assignees: [],
+            state: "open",
+          });
+        }
+        if (path === "/repos/octo/repo/issues/7/labels" && init?.method === "POST") {
+          const { labels } = JSON.parse(String(init.body)) as { labels: string[] };
+          for (const label of labels) upstreamLabels.add(label);
+        } else if (path === "/repos/octo/repo/issues/7/labels/bug" && init?.method === "DELETE") {
+          upstreamLabels.delete("bug");
+        } else {
+          return new Response(null, { status: 404 });
+        }
+        return Response.json([...upstreamLabels].map((name) => ({ name })));
+      })
+    );
+    const { typedDb } = await import("@/lib/db/query");
+    const originalUpdate = typedDb.update.bind(typedDb);
+    const update = vi.spyOn(typedDb, "update").mockImplementation(((table: unknown) => {
+      if (table === issuesTable) throw new Error("database is locked");
+      return originalUpdate(table as never);
+    }) as never);
+
+    const add = await patchIssue({ labels: { add: ["bug"] } });
+    expect(add).toMatchObject({
+      status: 200,
+      body: { warning: expect.stringContaining("accepted the change") },
+    });
+    expect([...upstreamLabels]).toEqual(["needs-repro", "bug"]);
+    expect(fakeDb.state.rows.issue[0].labels).toEqual([]);
+
+    const alreadyPresent = await patchIssue({ labels: { add: ["needs-repro"] } });
+    expect(alreadyPresent).toMatchObject({ status: 200, body: { inverse: {} } });
+    expect(fakeDb.state.rows.issue[0].labels).toEqual([]);
+    update.mockRestore();
+
+    const remove = await patchIssue({ labels: { remove: ["bug"] } });
+    const inverse = { labels: { add: ["bug"], remove: [] } };
+    expect(remove).toMatchObject({ status: 200, body: { inverse } });
+    expect([...upstreamLabels]).toEqual(["needs-repro"]);
+    expect(fakeDb.state.rows.issue[0].labels).toEqual(["needs-repro"]);
+
+    expect((await patchIssue(inverse)).status).toBe(200);
+    expect([...upstreamLabels]).toEqual(["needs-repro", "bug"]);
+    expect(fakeDb.state.rows.issue[0].labels).toEqual(["needs-repro", "bug"]);
   });
 
   /**

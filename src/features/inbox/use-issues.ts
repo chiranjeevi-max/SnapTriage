@@ -8,8 +8,10 @@
  * - {@link useSync}: Triggers a manual sync and invalidates issue + status queries on success
  * - {@link useSyncStatus}: Polls `/api/sync/status` every minute for last-sync timestamps
  */
+import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { devIssues, readDataMode } from "@/features/dev-tools/data-mode";
+import { projectTriage, usePendingTriage } from "@/features/triage/optimistic-triage";
 import type { PendingChanges } from "@/features/triage/types";
 
 /**
@@ -83,7 +85,7 @@ export function useIssues(repoId?: string, state: string = "open") {
   const params = new URLSearchParams({ state });
   if (repoId) params.set("repoId", repoId);
 
-  return useQuery<IssueWithTriage[]>({
+  const query = useQuery<IssueWithTriage[]>({
     queryKey: ["issues", repoId ?? "all", state],
     queryFn: async () => {
       // The dev-only data toggle swaps the real issues for the worst case.
@@ -99,6 +101,18 @@ export function useIssues(repoId?: string, state: string = "open") {
     },
     refetchInterval: POLL_INTERVAL,
   });
+
+  const pending = usePendingTriage();
+  const data = useMemo(() => {
+    if (!query.data) return query.data;
+    const rows = pending.length
+      ? query.data.map((issue) => projectTriage(issue, pending))
+      : query.data;
+    return state === "open" || state === "closed"
+      ? rows.filter((issue) => issue.state === state)
+      : rows;
+  }, [query.data, pending, state]);
+  return { ...query, data };
 }
 
 /**
@@ -156,7 +170,7 @@ export function useSyncStatus() {
  * @returns TanStack Query result containing the issue.
  */
 export function useIssue(id?: string) {
-  return useQuery<IssueDetail | null>({
+  const query = useQuery<IssueDetail | null>({
     queryKey: ["issue", id],
     enabled: !!id,
     queryFn: async () => {
@@ -168,4 +182,10 @@ export function useIssue(id?: string) {
       return res.json();
     },
   });
+  const pending = usePendingTriage();
+  const data = useMemo(
+    () => (query.data ? projectTriage(query.data, pending) : query.data),
+    [query.data, pending]
+  );
+  return { ...query, data };
 }

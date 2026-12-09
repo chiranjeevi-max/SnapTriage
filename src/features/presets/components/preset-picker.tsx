@@ -84,14 +84,17 @@ function Panel({ children }: { children: React.ReactNode }) {
 interface PresetPickerBodyProps {
   /** The issue the preset would be applied to. */
   issue: IssueWithTriage;
-  /** `true` when the button should read "Stage preset". */
-  stageMode: boolean;
+  /** Whether staging was requested explicitly. */
+  batch?: boolean;
   /** Closes the dialog after a successful apply. */
   onApplied: () => void;
 }
 
 /** The contents of the dialog: list, preview, editor, and delete confirmation. */
-function PresetPickerBody({ issue, stageMode, onApplied }: PresetPickerBodyProps) {
+function PresetPickerBody({ issue, batch, onApplied }: PresetPickerBodyProps) {
+  // Advisory only: the server returns the effective mode and the toast names it.
+  const repoBatch = useRepoBatchMode(issue.repoId);
+  const stageMode = batch ?? repoBatch ?? false;
   const { data: presets, isLoading, isError: presetsError } = usePresets(issue.repoId);
   const createPreset = useCreatePreset(issue.repoId);
   const updatePreset = useUpdatePreset(issue.repoId);
@@ -447,6 +450,8 @@ interface PresetPickerProps {
   onOpenChange: (open: boolean) => void;
   /** The issue a preset would be applied to, or `null` when none is selected. */
   issue: IssueWithTriage | null;
+  /** The trigger to restore when the picker opens from a transient menu item. */
+  opener?: HTMLElement;
   /**
    * Requests staging instead of a live write. Omit it when the answer is not
    * known: the server decides the effective mode and returns it, and the toast
@@ -461,49 +466,38 @@ interface PresetPickerProps {
  * @param props - {@link PresetPickerProps}
  * @returns The dialog, or `null` when no issue is selected.
  */
-export function PresetPicker({ open, onOpenChange, issue, batch }: PresetPickerProps) {
-  // Advisory only: the server returns the effective mode and the toast names it.
-  const repoBatch = useRepoBatchMode(issue?.repoId);
-  const stageMode = batch ?? repoBatch ?? false;
-
-  // The dialog has no `DialogTrigger` — it is opened by a keyboard flag or from
-  // a button in the detail pane — so Radix has no trigger to return focus to.
-  // The element to hand focus back to on close.
-  //
-  // Tracked while the pane is closed, not read when it opens: by then Radix has
-  // already moved focus into the dialog, so the elements being observed are the
-  // dialog's own, which unmount on close. The pane has no trigger element to fall
-  // back on — `T` opens it from anywhere — so this is the only record of where
-  // the user was.
+export function PresetPicker({ open, onOpenChange, issue, opener, batch }: PresetPickerProps) {
+  // Keep the picker mounted so it can track focus before the keyboard opens it.
+  // Only the dialog is mounted conditionally.
   const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      if (opener) openerRef.current = opener;
+      return;
+    }
+
+    const target = openerRef.current;
+    // Restore after Radix releases the focus trap.
+    const frame = requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus();
+    });
 
     function remember(event: FocusEvent) {
       const target = event.target;
-      // Anything inside a dialog is the pane's own autofocus, not the place the
-      // user came from.
-      if (!(target instanceof HTMLElement) || target.closest('[role="dialog"]')) return;
-      openerRef.current = target;
+      if (target instanceof HTMLElement && !target.closest('[role="dialog"], [role="menu"]')) {
+        openerRef.current = target;
+      }
     }
 
     document.addEventListener("focusin", remember);
-    return () => document.removeEventListener("focusin", remember);
-  }, [open]);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", remember);
+    };
+  }, [open, opener]);
 
-  useEffect(() => {
-    if (open) return;
-    // Deferred a frame so Radix has finished its own close handling first;
-    // otherwise it moves focus after this and the restore is overwritten.
-    const frame = requestAnimationFrame(() => openerRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
-
-  if (!issue) return null;
-  // A closed CommandDialog leaves its labelled header outside the portal, in the
-  // accessibility tree. Mount the picker only while it is open; the exit
-  // animation is skipped as the cost of that choice.
-  if (!open) return null;
+  // CommandDialog renders its labelled header outside the portal.
+  if (!open || !issue) return null;
 
   return (
     <CommandDialog
@@ -513,7 +507,12 @@ export function PresetPicker({ open, onOpenChange, issue, batch }: PresetPickerP
       description="Preview and apply a saved triage decision"
       className="flex max-h-[calc(100dvh-2rem)] flex-col [&_[data-slot=command]]:min-h-0"
     >
-      <PresetPickerBody issue={issue} stageMode={stageMode} onApplied={() => onOpenChange(false)} />
+      <PresetPickerBody
+        key={issue.id}
+        issue={issue}
+        batch={batch}
+        onApplied={() => onOpenChange(false)}
+      />
     </CommandDialog>
   );
 }

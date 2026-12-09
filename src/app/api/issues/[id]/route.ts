@@ -68,12 +68,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
  *
  * Delegates to {@link applyTriage}, which re-derives ownership, provider
  * limits, write permission, and the effective sync mode from the database.
- * The response shape is unchanged from the inline implementation.
  *
  * @param req - Request with JSON body containing any combination of:
  *   `{ priority?, snoozedUntil?, dismissed?, labels?, assignees?, state?, batch? }`
  * @param params - Dynamic route params containing `id` (the issue's DB primary key)
- * @returns JSON `{ ok: true, warning? }` on success, or an error with
+ * @returns The applied payload, effective mode, and inverse on success, or an error with
  *          400/401/403/404/409/502 status. `warning` is present when the provider
  *          accepted the change but recording it locally failed, so the caller
  *          should not roll its optimistic state back.
@@ -104,5 +103,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // `warning` reports a write the provider accepted but the local cache could not
   // record. It travels as a success so the client keeps its optimistic state
   // instead of rolling back to values upstream no longer holds.
-  return NextResponse.json({ ok: true, warning: result.warning });
+  const { mode, applied, inverse, pendingChanges, warning } = result;
+  return NextResponse.json({ ok: true, mode, applied, inverse, pendingChanges, warning });
 }

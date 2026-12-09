@@ -6,7 +6,7 @@
  * like a shortcut dismissing a row the user never selected.
  */
 import { describe, it, expect } from "vitest";
-import { resolveDetailTarget } from "@/features/inbox/components/inbox-view";
+import { resolveDetailTarget } from "@/features/inbox/use-inbox-workbench";
 import type { FollowUpEntry } from "@/features/follow-up/use-follow-ups";
 import type { IssueDetailTarget } from "@/features/inbox/components/issue-detail";
 

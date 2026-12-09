@@ -14,12 +14,11 @@ import { useKeyboardShortcuts } from "@/features/keyboard";
 import type { KeyboardActionOptions } from "@/features/keyboard/use-keyboard-actions";
 import { useKeyboardStore } from "@/features/keyboard/keyboard-store";
 import { useUndoStore } from "@/features/triage/use-undo";
-import type { IssueWithTriage } from "@/features/inbox/use-issues";
 
-const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
+const { undoAction } = vi.hoisted(() => ({ undoAction: vi.fn() }));
 
 vi.mock("@/features/triage/use-triage-mutation", () => ({
-  useTriageMutation: () => ({ mutate }),
+  useTriageMutation: () => ({ undoAction }),
 }));
 vi.mock("@/features/triage/use-batch", () => ({
   useBatchPush: () => ({ mutate: vi.fn() }),
@@ -27,8 +26,6 @@ vi.mock("@/features/triage/use-batch", () => ({
 vi.mock("@/features/inbox/use-issues", () => ({
   useSync: () => ({ mutate: vi.fn() }),
 }));
-
-const NO_ISSUES: IssueWithTriage[] = [];
 
 const ACTION = {
   issueId: "issue-1",
@@ -38,7 +35,7 @@ const ACTION = {
 };
 
 function Harness({ options }: { options?: KeyboardActionOptions }) {
-  useKeyboardShortcuts(NO_ISSUES, options);
+  useKeyboardShortcuts(null, options);
   return null;
 }
 
@@ -46,7 +43,7 @@ describe("undo with an empty queue", () => {
   beforeEach(() => {
     useKeyboardStore.getState().reset();
     useUndoStore.getState().clear();
-    mutate.mockReset();
+    undoAction.mockReset();
     window.localStorage.clear();
   });
 
@@ -56,13 +53,8 @@ describe("undo with an empty queue", () => {
 
     fireEvent.keyDown(window, { key: "z" });
 
-    expect(mutate).toHaveBeenCalledWith({
-      issueId: "issue-1",
-      payload: ACTION.previousPayload,
-      previousPayload: ACTION.payload,
-      description: "Undid last action",
-      undo: true,
-    });
+    expect(undoAction).toHaveBeenCalledWith(expect.objectContaining(ACTION));
+    expect(useUndoStore.getState().liveStack).toHaveLength(0);
   });
 
   it("reverses a staged action when the queue is empty and undo is allowed", () => {
@@ -71,14 +63,8 @@ describe("undo with an empty queue", () => {
 
     fireEvent.keyDown(window, { key: "z" });
 
-    expect(mutate).toHaveBeenCalledWith({
-      issueId: "issue-1",
-      payload: ACTION.previousPayload,
-      previousPayload: ACTION.payload,
-      description: "Undid staged change",
-      batch: true,
-      undo: true,
-    });
+    expect(undoAction).toHaveBeenCalledWith(expect.objectContaining(ACTION), true);
+    expect(useUndoStore.getState().stack).toHaveLength(0);
   });
 
   it("stays muted on Follow-ups, where the queue is not on screen", () => {
@@ -87,7 +73,7 @@ describe("undo with an empty queue", () => {
 
     fireEvent.keyDown(window, { key: "z" });
 
-    expect(mutate).not.toHaveBeenCalled();
+    expect(undoAction).not.toHaveBeenCalled();
     expect(useUndoStore.getState().liveStack).toHaveLength(1);
   });
 });

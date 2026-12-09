@@ -8,7 +8,7 @@
  */
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Image from "next/image";
 import {
   CircleDot,
@@ -38,13 +38,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { EmptyState } from "@/components/empty-state";
 import { Machine } from "@/components/machine";
 import { cn, formatRelativeTime } from "@/lib/utils";
-import type { IssueWithTriage, IssueDetail } from "@/features/inbox/use-issues";
+import type { IssueWithTriage } from "@/features/inbox/use-issues";
 import { useIssue } from "@/features/inbox/use-issues";
 import { useTriageMutation } from "@/features/triage/use-triage-mutation";
 import { priorityOptions } from "@/features/triage/priority";
 import { shortenRepoName } from "@/features/repos/repo-label";
 import { toggleIssueState } from "@/features/triage/triage-actions";
 import { useKeyboardStore, ShortcutKbd, useShortcutLabel } from "@/features/keyboard";
+import type { TriagePicker } from "@/features/keyboard/keyboard-store";
 import { Discussion, Composer } from "@/features/replies";
 import { IssueMarkdown } from "@/components/issue-markdown";
 import { FollowUpControl } from "@/features/follow-up";
@@ -128,14 +129,9 @@ function IssueDetailContent({
 }: IssueDetailProps & { followUpMenuItem?: ReactNode }) {
   const { data: issue } = useIssue(issueSummary?.id);
   const triage = useTriageMutation();
-  const resolvedIssue = (issue ?? issueSummary) as IssueDetail;
-  const {
-    setLabelPickerOpen,
-    setAssigneePickerOpen,
-    setSnoozePickerOpen,
-    setPresetPickerOpen,
-    setTriageMenuOpen,
-  } = useKeyboardStore();
+  const setTriagePicker = useKeyboardStore((state) => state.setTriagePicker);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const setTriageMenuOpen = useKeyboardStore((state) => state.setTriageMenuOpen);
 
   // The flag has to be released if the pane unmounts while the menu is open,
   // or every later shortcut would stay muted for the session.
@@ -164,18 +160,14 @@ function IssueDetailContent({
   const repoName = repoNames?.get(currentIssue.repoId) ?? null;
   const currentPriority = currentIssue.triage?.priority;
   const isSnoozed = !!currentIssue.triage?.snoozedUntil;
-  /**
-   * Follow-ups pauses the queue and replaces the triage block, so the pickers
-   * below have no way to open. Show the values read-only and in full there. A
-   * pinned follow-up is not paused: its More menu still opens the pickers.
-   */
-  const labelsReadOnly = triagePaused;
+  function openPicker(kind: TriagePicker) {
+    setTriagePicker({ kind, issueId: currentIssue.id });
+  }
 
   function handlePriority(priority: number | null) {
     triage.mutate({
       issueId: currentIssue.id,
       payload: { priority },
-      previousPayload: { priority: currentPriority ?? null },
       description: priority !== null ? `Set priority to P${priority}` : "Cleared priority",
     });
   }
@@ -185,18 +177,16 @@ function IssueDetailContent({
     triage.mutate({
       issueId: currentIssue.id,
       payload: { dismissed: newDismissed },
-      previousPayload: { dismissed: !newDismissed },
       description: newDismissed ? "Dismissed issue" : "Undismissed issue",
       advanceAfterSuccess: true,
     });
   }
 
   function handleToggleState() {
-    triage.mutate({
-      issueId: currentIssue.id,
-      ...toggleIssueState(currentIssue.state === "closed" ? "closed" : "open"),
-      advanceAfterSuccess: true,
-    });
+    const { payload, description } = toggleIssueState(
+      currentIssue.state === "closed" ? "closed" : "open"
+    );
+    triage.mutate({ issueId: currentIssue.id, payload, description, advanceAfterSuccess: true });
   }
 
   return (
@@ -208,13 +198,11 @@ function IssueDetailContent({
             <CircleDot
               className={cn(
                 "h-4 w-4 shrink-0",
-                resolvedIssue.state === "open"
-                  ? "text-[var(--state-open)]"
-                  : "text-muted-foreground/60"
+                issue.state === "open" ? "text-[var(--state-open)]" : "text-muted-foreground/60"
               )}
             />
             <span className="sr-only">
-              {resolvedIssue.state === "open" ? "Open issue" : "Closed issue"}
+              {issue.state === "open" ? "Open issue" : "Closed issue"}
             </span>
             <Machine className="shrink-0 text-xs text-muted-foreground">#{issue.number}</Machine>
             {repoName && (
@@ -237,17 +225,17 @@ function IssueDetailContent({
               used to take. */}
           <h2
             className="issue-detail-title mt-2 line-clamp-2 max-w-[52ch] font-semibold leading-snug"
-            title={resolvedIssue.title}
+            title={issue.title}
           >
-            {resolvedIssue.title}
+            {issue.title}
           </h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {resolvedIssue.author && (
+            {issue.author && (
               <span className="flex min-w-0 max-w-full items-center gap-1 [overflow-wrap:anywhere]">
-                {resolvedIssue.authorAvatar ? (
+                {issue.authorAvatar ? (
                   <Image
-                    src={resolvedIssue.authorAvatar}
-                    alt={resolvedIssue.author}
+                    src={issue.authorAvatar}
+                    alt={issue.author}
                     width={16}
                     height={16}
                     className="h-4 w-4 rounded-full"
@@ -256,22 +244,20 @@ function IssueDetailContent({
                 ) : (
                   <User className="h-3 w-3" />
                 )}
-                {resolvedIssue.author}
+                {issue.author}
               </span>
             )}
             <span>
-              opened{" "}
-              {formatRelativeTime(resolvedIssue.createdAt, { suffix: true, nowLabel: "just now" })}
+              opened {formatRelativeTime(issue.createdAt, { suffix: true, nowLabel: "just now" })}
             </span>
             <span>
-              updated{" "}
-              {formatRelativeTime(resolvedIssue.updatedAt, { suffix: true, nowLabel: "just now" })}
+              updated {formatRelativeTime(issue.updatedAt, { suffix: true, nowLabel: "just now" })}
             </span>
           </div>
         </div>
         <div className="absolute right-2 top-2 flex shrink-0 items-center gap-0.5 sm:right-4 sm:top-4">
           <Button variant="ghost" size="icon-sm" asChild>
-            <a href={resolvedIssue.url} target="_blank" rel="noopener noreferrer">
+            <a href={issue.url} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-4 w-4" />
               <span className="sr-only">Open issue on the provider</span>
             </a>
@@ -319,12 +305,12 @@ function IssueDetailContent({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
-                    variant={resolvedIssue.triage?.dismissed ? "secondary" : "outline"}
+                    variant={issue.triage?.dismissed ? "secondary" : "outline"}
                     size="sm"
                     onClick={handleDismiss}
                     className="h-8 gap-1.5 px-2 text-xs"
                   >
-                    {resolvedIssue.triage?.dismissed ? "Undismiss" : "Dismiss"}
+                    {issue.triage?.dismissed ? "Undismiss" : "Dismiss"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="flex items-center gap-1.5">
@@ -336,16 +322,16 @@ function IssueDetailContent({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
-                    variant={resolvedIssue.state === "closed" ? "secondary" : "outline"}
+                    variant={issue.state === "closed" ? "secondary" : "outline"}
                     size="sm"
                     onClick={handleToggleState}
                     className="h-8 gap-1.5 px-2 text-xs"
                   >
-                    {resolvedIssue.state === "closed" ? "Reopen" : "Close"}
+                    {issue.state === "closed" ? "Reopen" : "Close"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="flex items-center gap-1.5">
-                  <span>{resolvedIssue.state === "closed" ? "Reopen issue" : "Close issue"}</span>
+                  <span>{issue.state === "closed" ? "Reopen issue" : "Close issue"}</span>
                   {/* A pinned follow-up has no queue row, so the keyboard dispatcher
                   has no current issue and `c` does nothing there. Showing the
                   hint would promise a shortcut that cannot fire. */}
@@ -361,7 +347,12 @@ function IssueDetailContent({
               avoid. Its `w` binding still works from the queue. */}
               <DropdownMenu onOpenChange={setTriageMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2 text-xs">
+                  <Button
+                    ref={moreButtonRef}
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 px-2 text-xs"
+                  >
                     <MoreHorizontal className="h-3.5 w-3.5" />
                     More
                   </Button>
@@ -369,22 +360,30 @@ function IssueDetailContent({
                 <DropdownMenuContent align="start" className="w-56">
                   {followUpMenuItem}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setLabelPickerOpen(true)}>
+                  <DropdownMenuItem onSelect={() => openPicker("labels")}>
                     <Tag className="h-3.5 w-3.5" />
                     Edit labels
                     {shortcutTarget && <ShortcutKbd id="labels" className="ml-auto" />}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setAssigneePickerOpen(true)}>
+                  <DropdownMenuItem onSelect={() => openPicker("assignees")}>
                     <UserPlus className="h-3.5 w-3.5" />
                     Edit assignees
                     {shortcutTarget && <ShortcutKbd id="assignees" className="ml-auto" />}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setSnoozePickerOpen(true)}>
+                  <DropdownMenuItem onSelect={() => openPicker("snooze")}>
                     <Clock className="h-3.5 w-3.5" />
                     Snooze for later
                     {shortcutTarget && <ShortcutKbd id="snooze" className="ml-auto" />}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setPresetPickerOpen(true)}>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      setTriagePicker({
+                        kind: "presets",
+                        issueId: currentIssue.id,
+                        opener: moreButtonRef.current ?? undefined,
+                      })
+                    }
+                  >
                     <Layers className="h-3.5 w-3.5" />
                     Use a saved decision
                     {shortcutTarget && <ShortcutKbd id="presets" className="ml-auto" />}
@@ -400,14 +399,14 @@ function IssueDetailContent({
           behind the picker. Read-only (Follow-ups or a pinned follow-up), the
           full values wrap in a bounded scroller: the pickers are unreachable,
           so hiding the rest would leave no way to inspect them. */}
-      {(resolvedIssue.labels.length > 0 || resolvedIssue.assignees.length > 0) && (
+      {(issue.labels.length > 0 || issue.assignees.length > 0) && (
         <div className="flex shrink-0 flex-col gap-1.5 border-b px-5 py-2">
-          {resolvedIssue.labels.length > 0 &&
-            (labelsReadOnly ? (
+          {issue.labels.length > 0 &&
+            (triagePaused ? (
               <div className="flex flex-col gap-1">
                 <h3 className="text-xs font-medium text-muted-foreground">Labels</h3>
                 <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-                  {resolvedIssue.labels.map((label) => (
+                  {issue.labels.map((label) => (
                     <span
                       key={label}
                       className="max-w-[12rem] truncate rounded bg-muted px-2 py-0.5 text-xs leading-4 text-muted-foreground"
@@ -422,7 +421,7 @@ function IssueDetailContent({
               <div className="flex min-w-0 items-center gap-2">
                 <h3 className="shrink-0 text-xs font-medium text-muted-foreground">Labels</h3>
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                  {resolvedIssue.labels.slice(0, 4).map((label) => (
+                  {issue.labels.slice(0, 4).map((label) => (
                     <span
                       key={label}
                       className="max-w-[12rem] shrink truncate rounded bg-muted px-2 py-0.5 text-xs leading-4 text-muted-foreground"
@@ -431,24 +430,24 @@ function IssueDetailContent({
                       {label}
                     </span>
                   ))}
-                  {resolvedIssue.labels.length > 4 && (
+                  {issue.labels.length > 4 && (
                     <button
                       type="button"
-                      onClick={() => setLabelPickerOpen(true)}
+                      onClick={() => openPicker("labels")}
                       className="shrink-0 rounded px-1.5 py-0.5 text-xs leading-4 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
                     >
-                      +{resolvedIssue.labels.length - 4} more
+                      +{issue.labels.length - 4} more
                     </button>
                   )}
                 </div>
               </div>
             ))}
-          {resolvedIssue.assignees.length > 0 &&
-            (labelsReadOnly ? (
+          {issue.assignees.length > 0 &&
+            (triagePaused ? (
               <div className="flex flex-col gap-1">
                 <h3 className="text-xs font-medium text-muted-foreground">Assignees</h3>
                 <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-                  {resolvedIssue.assignees.map((assignee) => (
+                  {issue.assignees.map((assignee) => (
                     <Badge
                       key={assignee}
                       variant="outline"
@@ -464,7 +463,7 @@ function IssueDetailContent({
               <div className="flex min-w-0 items-center gap-2">
                 <h3 className="shrink-0 text-xs font-medium text-muted-foreground">Assignees</h3>
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                  {resolvedIssue.assignees.slice(0, 4).map((assignee) => (
+                  {issue.assignees.slice(0, 4).map((assignee) => (
                     <Badge
                       key={assignee}
                       variant="outline"
@@ -474,13 +473,13 @@ function IssueDetailContent({
                       {assignee}
                     </Badge>
                   ))}
-                  {resolvedIssue.assignees.length > 4 && (
+                  {issue.assignees.length > 4 && (
                     <button
                       type="button"
-                      onClick={() => setAssigneePickerOpen(true)}
+                      onClick={() => openPicker("assignees")}
                       className="shrink-0 rounded px-1.5 py-0.5 text-xs leading-4 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
                     >
-                      +{resolvedIssue.assignees.length - 4} more
+                      +{issue.assignees.length - 4} more
                     </button>
                   )}
                 </div>
@@ -497,16 +496,16 @@ function IssueDetailContent({
           column scrolls; the composer below it stays pinned. */}
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:w-full">
         <div className="mx-auto w-full max-w-[var(--reading-width)] p-6">
-          {resolvedIssue.body ? (
+          {issue.body ? (
             <div className="issue-body">
-              <IssueMarkdown>{resolvedIssue.body}</IssueMarkdown>
+              <IssueMarkdown>{issue.body}</IssueMarkdown>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">No description provided.</p>
           )}
         </div>
         {/* Keyed by issue so switching rows remounts the thread. */}
-        <Discussion key={issue.id} issueId={issue.id} providerUrl={resolvedIssue.url} embedded />
+        <Discussion key={issue.id} issueId={issue.id} providerUrl={issue.url} embedded />
       </ScrollArea>
       {/* Keyed by issue so switching rows remounts the composer. Without it,
           every piece of local state (typed text, conflict banner, the
@@ -514,7 +513,7 @@ function IssueDetailContent({
           publish on, an issue the user never wrote it for. */}
       <Composer
         key={issue.id}
-        issue={{ id: issue.id, url: resolvedIssue.url, provider: issue.provider }}
+        issue={{ id: issue.id, url: issue.url, provider: issue.provider }}
         className="shrink-0"
       />
     </div>

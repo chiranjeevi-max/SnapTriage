@@ -34,6 +34,7 @@ export interface KeyboardActionOptions {
   toggleSelection?: (issueId: string) => void;
   /** Select every visible issue, or clear if they are all selected. */
   selectAllVisible?: () => void;
+  moveSelection?: (delta: number) => void;
   /** The view opened the detail pane; on phones this is the only way it shows. */
   openDetail?: () => void;
   /** The view closed the detail pane. */
@@ -42,18 +43,12 @@ export interface KeyboardActionOptions {
   undoAllowed?: boolean;
 }
 
-export function useKeyboardActions(issues: IssueWithTriage[], options?: KeyboardActionOptions) {
+export function useKeyboardActions(issue: IssueWithTriage | null, options?: KeyboardActionOptions) {
   // Split selectors rather than one subscription: this hook lives in the inbox's
   // tree, so a selectorless form re-rendered it — and re-created the dispatcher
   // the keydown listener depends on — every time any store field moved.
-  const selectedIndex = useKeyboardStore((state) => state.selectedIndex);
-  const moveSelection = useKeyboardStore((state) => state.moveSelection);
   const toggleOverlay = useKeyboardStore((state) => state.toggleOverlay);
-  const setSelectedIndex = useKeyboardStore((state) => state.setSelectedIndex);
-  const setLabelPickerOpen = useKeyboardStore((state) => state.setLabelPickerOpen);
-  const setAssigneePickerOpen = useKeyboardStore((state) => state.setAssigneePickerOpen);
-  const setSnoozePickerOpen = useKeyboardStore((state) => state.setSnoozePickerOpen);
-  const setPresetPickerOpen = useKeyboardStore((state) => state.setPresetPickerOpen);
+  const setTriagePicker = useKeyboardStore((state) => state.setTriagePicker);
   const setFollowUpArmRequested = useKeyboardStore((state) => state.setFollowUpArmRequested);
   const triage = useTriageMutation();
   const sync = useSync();
@@ -63,32 +58,27 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
   const triageRef = useRef(triage);
   const syncRef = useRef(sync);
   const batchPushRef = useRef(batchPush);
-  const issuesRef = useRef(issues);
-  const selectedIndexRef = useRef(selectedIndex);
+  const issueRef = useRef(issue);
 
   useEffect(() => {
     triageRef.current = triage;
     syncRef.current = sync;
     batchPushRef.current = batchPush;
-    issuesRef.current = issues;
-    selectedIndexRef.current = selectedIndex;
-  });
+    issueRef.current = issue;
+  }, [triage, sync, batchPush, issue]);
 
   return useCallback(
     (id: string) => {
-      const currentIssue = issuesRef.current[selectedIndexRef.current] ?? null;
+      const currentIssue = issueRef.current;
 
       switch (id) {
         case "move-down":
-          moveSelection(1);
+          options?.moveSelection?.(1);
           break;
         case "move-up":
-          moveSelection(-1);
+          options?.moveSelection?.(-1);
           break;
         case "open-detail":
-          if (selectedIndexRef.current < 0 && issuesRef.current.length > 0) {
-            setSelectedIndex(0);
-          }
           options?.openDetail?.();
           break;
         case "close-detail":
@@ -103,11 +93,9 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           if (!currentIssue) break;
           const priority = parseInt(id.split("-")[1]);
           const newPriority = currentIssue.triage?.priority === priority ? null : priority;
-          const prevPriority = currentIssue.triage?.priority ?? null;
           triageRef.current.mutate({
             issueId: currentIssue.id,
             payload: { priority: newPriority },
-            previousPayload: { priority: prevPriority },
             description:
               newPriority !== null ? `Set priority to P${newPriority}` : "Cleared priority",
           });
@@ -119,7 +107,6 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           triageRef.current.mutate({
             issueId: currentIssue.id,
             payload: { dismissed: newDismissed },
-            previousPayload: { dismissed: !newDismissed },
             description: newDismissed ? "Dismissed issue" : "Undismissed issue",
             // The advance belongs to the mutation input, not to a per-call
             // callback: a newer write on the same observer replaces those.
@@ -132,13 +119,12 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           // `state` is narrowed to the two values the schema accepts; any other
           // stored string is treated as open, which is the only thing a provider
           // can report besides closed.
-          const { payload, previousPayload, description } = toggleIssueState(
+          const { payload, description } = toggleIssueState(
             currentIssue.state === "closed" ? "closed" : "open"
           );
           triageRef.current.mutate({
             issueId: currentIssue.id,
             payload,
-            previousPayload,
             description,
             // A closed issue leaves the open queue, so the next row is what the
             // user wants in the pane. The inbox decides whether the index has to
@@ -148,26 +134,17 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           break;
         }
         case "labels":
-          if (!currentIssue) break;
-          setLabelPickerOpen(true);
-          break;
         case "assignees":
-          if (!currentIssue) break;
-          setAssigneePickerOpen(true);
-          break;
         case "snooze":
-          if (!currentIssue) break;
-          setSnoozePickerOpen(true);
-          break;
         case "presets":
-          setPresetPickerOpen(!!currentIssue);
+          if (currentIssue) setTriagePicker({ kind: id, issueId: currentIssue.id });
           break;
         case "follow-up":
           // A request flag, not a direct mutation: the control that owns the
           // issue's follow-up state arms it when it sees the flag, so this
           // dispatcher never needs the issue id or a TanStack mutation.
           if (!currentIssue) break;
-          setFollowUpArmRequested(currentIssue?.id ?? null);
+          setFollowUpArmRequested(currentIssue.id);
           break;
         case "undo": {
           // Undo reverses an action on a queue row, and that row is not on screen
@@ -184,26 +161,10 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           // whichever mode recorded it.
           if (staged && (!live || staged.sequence > live.sequence)) {
             pop();
-            triageRef.current.mutate({
-              issueId: staged.issueId,
-              payload: staged.previousPayload,
-              previousPayload: staged.payload,
-              description: "Undid staged change",
-              // The staged stack only holds staged actions. Writing the reversal
-              // live would apply the inverse to the provider while leaving the
-              // staged change in place, so the next push would send the original.
-              batch: true,
-              undo: true,
-            });
+            triageRef.current.undoAction(staged, true);
           } else if (live) {
             popLive();
-            triageRef.current.mutate({
-              issueId: live.issueId,
-              payload: live.previousPayload,
-              previousPayload: live.payload,
-              description: "Undid last action",
-              undo: true,
-            });
+            triageRef.current.undoAction(live);
           }
           break;
         }
@@ -225,16 +186,6 @@ export function useKeyboardActions(issues: IssueWithTriage[], options?: Keyboard
           break;
       }
     },
-    [
-      moveSelection,
-      toggleOverlay,
-      setSelectedIndex,
-      setLabelPickerOpen,
-      setAssigneePickerOpen,
-      setSnoozePickerOpen,
-      setPresetPickerOpen,
-      setFollowUpArmRequested,
-      options,
-    ]
+    [toggleOverlay, setTriagePicker, setFollowUpArmRequested, options]
   );
 }

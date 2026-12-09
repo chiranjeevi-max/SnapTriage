@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WORST_CASE_ISSUES, WORST_CASE_REPOS } from "@/features/dev-tools/fixtures";
 import { InboxView } from "@/features/inbox/components/inbox-view";
@@ -23,7 +24,10 @@ const followUp = {
   due: true,
 };
 
-function renderInbox({ queue = [issue] } = {}) {
+function renderInbox({
+  queue = [issue],
+  patch,
+}: { queue?: (typeof issue)[]; patch?: (init: RequestInit) => Response | Promise<Response> } = {}) {
   let refreshFails = false;
   const mutations = vi.fn();
   vi.stubGlobal(
@@ -31,6 +35,7 @@ function renderInbox({ queue = [issue] } = {}) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (init?.method && init.method !== "GET") mutations(path, init);
+      if (init?.method === "PATCH" && patch) return patch(init);
       if (path.startsWith("/api/issues?")) {
         return refreshFails ? Response.json(null, { status: 503 }) : Response.json(queue);
       }
@@ -114,6 +119,152 @@ describe("Inbox workbench", () => {
     expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
   });
 
+  it("keeps a pinned follow-up in the reading pane when switching surfaces", async () => {
+    const other = { ...issue, id: "queue-only", title: "Issue in the queue" };
+    renderInbox({ queue: [other] });
+    await screen.findByRole("heading", { name: other.title });
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: issue.title }));
+    await screen.findByRole("heading", { name: issue.title });
+
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+
+    expect(screen.getByRole("heading", { name: issue.title })).toBeDefined();
+    expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(other.id);
+  });
+
+  it("returns focus to the keyboard opener when Escape closes Presets", async () => {
+    renderInbox();
+    await screen.findByRole("heading", { name: issue.title });
+    const opener = screen.getByRole("button", { name: "Dismiss" });
+    opener.focus();
+    fireEvent.keyDown(opener, { key: "t" });
+
+    const picker = await screen.findByRole("dialog", { name: "Presets" });
+    fireEvent.keyDown(within(picker).getByRole("combobox"), { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(screen.queryByRole("dialog", { name: "Presets" })).toBeNull();
+  });
+
+  it("returns focus to More when closing Presets opened from its menu", async () => {
+    renderInbox();
+    await screen.findByRole("heading", { name: issue.title });
+    const more = screen.getByRole("button", { name: "More" });
+    more.focus();
+    fireEvent.keyDown(more, { key: "Enter" });
+    const menuItem = await screen.findByRole("menuitem", { name: /use a saved decision/i });
+    menuItem.focus();
+    fireEvent.click(menuItem);
+
+    const picker = await screen.findByRole("dialog", { name: "Presets" });
+    fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(more));
+    expect(screen.queryByRole("dialog", { name: "Presets" })).toBeNull();
+  });
+
+  it("opens the chosen follow-up when switching from Open to All shifts its row", async () => {
+    const first = {
+      ...issue,
+      id: "dismissed",
+      title: "Earlier dismissed issue",
+      updatedAt: "2026-11-03T00:00:00.000Z",
+      triage: { id: "dismissed-triage", priority: null, snoozedUntil: null, dismissed: true },
+    };
+    const last = {
+      ...issue,
+      id: "later",
+      title: "Later open issue",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      triage: null,
+    };
+    renderInbox({
+      queue: [first, { ...issue, triage: null, updatedAt: "2026-11-02T00:00:00.000Z" }, last],
+    });
+    await screen.findByRole("heading", { name: first.title });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter issues" }), {
+      target: { value: "open" },
+    });
+    await screen.findByRole("heading", { name: issue.title });
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: issue.title }));
+
+    expect(screen.getByRole("combobox", { name: "Filter issues" })).toHaveProperty("value", "all");
+    expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
+    expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(issue.id);
+  });
+
+  it("snoozes the displayed follow-up through More while queue shortcuts await a row selection", async () => {
+    const other = { ...issue, id: "queue-only", title: "Issue in the queue" };
+    const { mutations } = renderInbox({
+      queue: [other],
+      patch: (init) =>
+        Response.json({
+          ok: true,
+          mode: "live",
+          applied: JSON.parse(String(init.body)),
+          inverse: { snoozedUntil: null },
+        }),
+    });
+    await screen.findByRole("heading", { name: other.title });
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: issue.title }));
+    await screen.findByRole("heading", { name: issue.title });
+
+    fireEvent.keyDown(window, { key: "d" });
+    expect(mutations.mock.calls.filter(([, init]) => init.method === "PATCH")).toEqual([]);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Snooze for later" }));
+    const snooze = await screen.findByRole("dialog", { name: "Snooze issue" });
+    fireEvent.click(within(snooze).getByRole("button", { name: "1 hour" }));
+
+    await waitFor(() =>
+      expect(mutations).toHaveBeenCalledWith(
+        "/api/issues/" + issue.id,
+        expect.objectContaining({ method: "PATCH" })
+      )
+    );
+    expect(mutations.mock.calls.filter(([, init]) => init.method === "PATCH")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "j" });
+    expect(await screen.findByRole("heading", { name: other.title })).toBeDefined();
+  });
+
+  it("keeps the next issue selected when a failed dismissal restores the first row", async () => {
+    const other = {
+      ...issue,
+      id: "next-in-queue",
+      title: "Issue after the dismissal",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      triage: null,
+    };
+    const rejection = Promise.withResolvers<Response>();
+    const errorToast = vi.spyOn(toast, "error");
+    renderInbox({
+      queue: [{ ...issue, triage: null, updatedAt: "2026-11-02T00:00:00.000Z" }, other],
+      patch: () => rejection.promise,
+    });
+    await screen.findByRole("heading", { name: issue.title });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter issues" }), {
+      target: { value: "open" },
+    });
+    fireEvent.keyDown(window, { key: "d" });
+    await screen.findByRole("heading", { name: other.title });
+
+    rejection.resolve(Response.json({ error: "Dismissal refused" }, { status: 502 }));
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith(
+        "Failed to update issue",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) })
+      )
+    );
+    expect(screen.getByRole("heading", { name: other.title })).toBeDefined();
+    expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(other.id);
+    fireEvent.keyDown(window, { key: "k" });
+    expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
+  });
+
   it("opens a follow-up for a cached row when the queue refresh fails", async () => {
     const { failRefresh, allowRefresh, mutations } = renderInbox();
     await screen.findByRole("heading", { name: issue.title });
@@ -148,7 +299,7 @@ describe("Inbox workbench", () => {
     const retry = await screen.findByRole("button", { name: "Retry" });
 
     fireEvent.keyDown(window, { key: "j" });
-    expect(useKeyboardStore.getState().selectedIndex).toBe(0);
+    expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(issue.id);
 
     allowRefresh();
     fireEvent.click(retry);

@@ -1,5 +1,20 @@
+/* @vitest-environment jsdom */
+import { act, renderHook } from "@testing-library/react";
 import { describe, it, expect, beforeEach } from "vitest";
 import { useKeyboardStore } from "@/features/keyboard/keyboard-store";
+import { useInboxWorkbench } from "@/features/inbox/use-inbox-workbench";
+import { WORST_CASE_ISSUES } from "@/features/dev-tools/fixtures";
+
+const rows = Array.from({ length: 4 }, (_, index) => ({
+  ...WORST_CASE_ISSUES[0],
+  id: "issue-" + index,
+}));
+
+function renderWorkbench(queue = rows) {
+  return renderHook(({ queue, failed }) => useInboxWorkbench(queue, queue, failed, () => {}), {
+    initialProps: { queue, failed: false },
+  });
+}
 
 describe("keyboard-store", () => {
   beforeEach(() => {
@@ -9,14 +24,10 @@ describe("keyboard-store", () => {
   describe("initial state", () => {
     it("has correct default values", () => {
       const state = useKeyboardStore.getState();
-      expect(state.selectedIndex).toBe(0);
-      expect(state.issueCount).toBe(0);
+      expect(state.queueCursor).toBeNull();
       expect(state.detailOpen).toBe(true);
       expect(state.overlayOpen).toBe(false);
-      expect(state.labelPickerOpen).toBe(false);
-      expect(state.assigneePickerOpen).toBe(false);
-      expect(state.snoozePickerOpen).toBe(false);
-      expect(state.presetPickerOpen).toBe(false);
+      expect(state.triagePicker).toBeNull();
       expect(state.savedReplyPickerOpen).toBe(false);
       expect(state.followUpPanelOpen).toBe(false);
       expect(state.triageMenuOpen).toBe(false);
@@ -26,96 +37,72 @@ describe("keyboard-store", () => {
     });
   });
 
-  describe("setSelectedIndex", () => {
-    it("updates selectedIndex", () => {
-      useKeyboardStore.getState().setSelectedIndex(5);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(5);
-    });
-  });
-
-  describe("setIssueCount", () => {
-    it("updates issueCount", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      expect(useKeyboardStore.getState().issueCount).toBe(10);
+  describe("queue cursor", () => {
+    it("stores the selected issue and its fallback position", () => {
+      useKeyboardStore.getState().setQueueCursor({ issueId: "issue-3", index: 3 });
+      expect(useKeyboardStore.getState().queueCursor).toEqual({ issueId: "issue-3", index: 3 });
     });
 
-    it("clamps selectedIndex to issueCount bounds", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      useKeyboardStore.getState().setSelectedIndex(5);
-      useKeyboardStore.getState().setIssueCount(3);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(2);
+    it("clamps the position when the queue shrinks", () => {
+      const { result, rerender } = renderWorkbench();
+      act(() => result.current.selectIssue(rows[3]));
+      rerender({ queue: rows.slice(0, 2), failed: false });
+      expect(result.current.selectedIndex).toBe(1);
+      expect(result.current.queueIssue?.id).toBe(rows[1].id);
     });
 
-    it("handles zero issueCount", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      useKeyboardStore.getState().setSelectedIndex(5);
-      useKeyboardStore.getState().setIssueCount(0);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(0);
+    it("preserves the cursor through an unavailable queue", () => {
+      const { result, rerender } = renderWorkbench();
+      act(() => result.current.selectIssue(rows[2]));
+      rerender({ queue: [], failed: true });
+      act(() => result.current.moveSelection(1));
+      expect(result.current.queueIssue).toBeNull();
+      expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(rows[2].id);
+      rerender({ queue: rows, failed: false });
+      expect(result.current.queueIssue?.id).toBe(rows[2].id);
     });
-  });
 
-  describe("moveSelection", () => {
-    it("does nothing when issueCount is 0", () => {
-      useKeyboardStore.getState().moveSelection(1);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(0);
+    it("has no selection or navigation target in an empty queue", () => {
+      const { result } = renderWorkbench([]);
+      act(() => result.current.moveSelection(1));
+      expect(result.current.selectedIndex).toBe(-1);
+      expect(result.current.queueIssue).toBeNull();
     });
 
     it("reopens the detail pane when the cursor moves", () => {
-      const state = useKeyboardStore.getState();
-      state.setIssueCount(10);
-      state.setSelectedIndex(4);
-      state.setDetailOpen(false);
-      state.moveSelection(1);
-
-      expect(useKeyboardStore.getState().selectedIndex).toBe(5);
-      expect(useKeyboardStore.getState().detailOpen).toBe(true);
+      const { result } = renderWorkbench();
+      act(() => result.current.closeDetail());
+      act(() => result.current.moveSelection(1));
+      expect(result.current.queueIssue?.id).toBe(rows[1].id);
+      expect(result.current.detailOpen).toBe(true);
     });
 
-    it("can move the cursor without reopening a closed pane", () => {
-      const state = useKeyboardStore.getState();
-      state.setIssueCount(10);
-      state.setSelectedIndex(4);
-      state.setDetailOpen(false);
-      state.moveSelection(1, { openDetail: false });
-
-      expect(useKeyboardStore.getState().selectedIndex).toBe(5);
-      expect(useKeyboardStore.getState().detailOpen).toBe(false);
+    it("advances after a write without reopening a closed pane", () => {
+      const { result } = renderWorkbench();
+      act(() => result.current.closeDetail());
+      act(() => useKeyboardStore.getState().requestAdvance(rows[0].id));
+      expect(result.current.queueIssue?.id).toBe(rows[1].id);
+      expect(result.current.detailOpen).toBe(false);
     });
 
     it("does not reopen the pane when a filter repositions the cursor", () => {
-      const state = useKeyboardStore.getState();
-      state.setIssueCount(10);
-      state.setDetailOpen(false);
-      state.setSelectedIndex(3);
-
-      expect(useKeyboardStore.getState().selectedIndex).toBe(3);
-      expect(useKeyboardStore.getState().detailOpen).toBe(false);
+      const { result, rerender } = renderWorkbench();
+      act(() => result.current.closeDetail());
+      rerender({ queue: rows.slice(1), failed: false });
+      expect(result.current.queueIssue?.id).toBe(rows[1].id);
+      expect(result.current.detailOpen).toBe(false);
     });
 
-    it("moves selection forward", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      useKeyboardStore.getState().moveSelection(1);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(1);
-    });
-
-    it("moves selection backward", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      useKeyboardStore.getState().setSelectedIndex(5);
-      useKeyboardStore.getState().moveSelection(-1);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(4);
-    });
-
-    it("stops at 0 when moving backward", () => {
-      useKeyboardStore.getState().setIssueCount(10);
-      useKeyboardStore.getState().moveSelection(-1);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(0);
-    });
-
-    it("stops at max index when moving forward", () => {
-      useKeyboardStore.getState().setIssueCount(3);
-      useKeyboardStore.getState().setSelectedIndex(2);
-      useKeyboardStore.getState().moveSelection(1);
-      expect(useKeyboardStore.getState().selectedIndex).toBe(2);
+    it.each([
+      [0, 1, 1],
+      [2, -1, 1],
+      [0, -1, 0],
+      [3, 1, 3],
+    ])("moves from %i by %i to %i", (start, delta, end) => {
+      const { result } = renderWorkbench();
+      act(() => result.current.selectIssue(rows[start]));
+      act(() => result.current.moveSelection(delta));
+      expect(result.current.queueIssue?.id).toBe(rows[end].id);
     });
   });
 
@@ -130,28 +117,17 @@ describe("keyboard-store", () => {
   });
 
   describe("pickers", () => {
-    it("updates labelPickerOpen", () => {
-      useKeyboardStore.getState().setLabelPickerOpen(true);
-      expect(useKeyboardStore.getState().labelPickerOpen).toBe(true);
-    });
-
-    it("updates assigneePickerOpen", () => {
-      useKeyboardStore.getState().setAssigneePickerOpen(true);
-      expect(useKeyboardStore.getState().assigneePickerOpen).toBe(true);
-    });
-
-    it("updates snoozePickerOpen", () => {
-      useKeyboardStore.getState().setSnoozePickerOpen(true);
-      expect(useKeyboardStore.getState().snoozePickerOpen).toBe(true);
-    });
-
-    it("updates presetPickerOpen", () => {
-      useKeyboardStore.getState().setPresetPickerOpen(true);
-      expect(useKeyboardStore.getState().presetPickerOpen).toBe(true);
-
-      useKeyboardStore.getState().setPresetPickerOpen(false);
-      expect(useKeyboardStore.getState().presetPickerOpen).toBe(false);
-    });
+    it.each(["labels", "assignees", "snooze", "presets"] as const)(
+      "stores the displayed issue as the %s picker target",
+      (kind) => {
+        const state = useKeyboardStore.getState();
+        const target = { kind, issueId: "issue-7" };
+        state.setTriagePicker(target);
+        expect(useKeyboardStore.getState().triagePicker).toEqual(target);
+        state.setTriagePicker(null);
+        expect(useKeyboardStore.getState().triagePicker).toBeNull();
+      }
+    );
 
     it("updates savedReplyPickerOpen", () => {
       useKeyboardStore.getState().setSavedReplyPickerOpen(true);
@@ -226,25 +202,13 @@ describe("keyboard-store", () => {
       expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(false);
     });
 
-    it("returns true when label picker is open", () => {
-      useKeyboardStore.getState().setLabelPickerOpen(true);
-      expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(true);
-    });
-
-    it("returns true when assignee picker is open", () => {
-      useKeyboardStore.getState().setAssigneePickerOpen(true);
-      expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(true);
-    });
-
-    it("returns true when snooze picker is open", () => {
-      useKeyboardStore.getState().setSnoozePickerOpen(true);
-      expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(true);
-    });
-
-    it("returns true when the preset picker is open", () => {
-      useKeyboardStore.getState().setPresetPickerOpen(true);
-      expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(true);
-    });
+    it.each(["labels", "assignees", "snooze", "presets"] as const)(
+      "mutes shortcuts when the %s picker is open",
+      (kind) => {
+        useKeyboardStore.getState().setTriagePicker({ kind, issueId: "issue-7" });
+        expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(true);
+      }
+    );
 
     it("returns true when the saved-reply picker is open", () => {
       // The dialog's buttons are not editable elements, so without this flag a
@@ -272,8 +236,8 @@ describe("keyboard-store", () => {
 
     it("returns false again once every picker is closed", () => {
       const state = useKeyboardStore.getState();
-      state.setPresetPickerOpen(true);
-      state.setPresetPickerOpen(false);
+      state.setTriagePicker({ kind: "presets", issueId: "issue-7" });
+      state.setTriagePicker(null);
       expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(false);
     });
   });
@@ -281,11 +245,9 @@ describe("keyboard-store", () => {
   describe("reset", () => {
     it("resets state to initial values", () => {
       const state = useKeyboardStore.getState();
-      state.setSelectedIndex(5);
-      state.setIssueCount(10);
+      state.setQueueCursor({ issueId: "issue-7", index: 1 });
       state.toggleOverlay();
-      state.setLabelPickerOpen(true);
-      state.setPresetPickerOpen(true);
+      state.setTriagePicker({ kind: "presets", issueId: "issue-7" });
       state.setSavedReplyPickerOpen(true);
       state.setFollowUpPanelOpen(true);
       state.setTriageMenuOpen(true);
@@ -297,14 +259,10 @@ describe("keyboard-store", () => {
       state.reset();
 
       const newState = useKeyboardStore.getState();
-      expect(newState.selectedIndex).toBe(0);
-      expect(newState.issueCount).toBe(0);
+      expect(newState.queueCursor).toBeNull();
       expect(newState.detailOpen).toBe(true);
       expect(newState.overlayOpen).toBe(false);
-      expect(newState.labelPickerOpen).toBe(false);
-      expect(newState.assigneePickerOpen).toBe(false);
-      expect(newState.snoozePickerOpen).toBe(false);
-      expect(newState.presetPickerOpen).toBe(false);
+      expect(newState.triagePicker).toBeNull();
       expect(newState.savedReplyPickerOpen).toBe(false);
       expect(newState.followUpPanelOpen).toBe(false);
       expect(newState.triageMenuOpen).toBe(false);
@@ -322,41 +280,6 @@ describe("keyboard-store", () => {
       state.reset();
 
       expect(useKeyboardStore.getState().isAnyPickerOpen()).toBe(false);
-    });
-  });
-  describe("setIssueCount", () => {
-    /**
-     * @target setIssueCount
-     * @dependencies selectedIndex
-     * @scenario The queue shrinks to fewer rows than the current selection
-     * @expectedOutput The selection clamps, so navigation stays inside the list
-     */
-    it("clamps the selection when the queue shrinks", () => {
-      const state = useKeyboardStore.getState();
-      state.setIssueCount(10);
-      state.setSelectedIndex(7);
-
-      state.setIssueCount(3);
-
-      expect(useKeyboardStore.getState().selectedIndex).toBe(2);
-    });
-
-    /**
-     * @target setIssueCount
-     * @dependencies selectedIndex
-     * @scenario The follow-up surface is shown, which is not the queue
-     * @expectedOutput The queue selection survives. Reporting a count of zero
-     *                 would move the detail pane to row 0 and, if that pane is
-     *                 uncached, unmount the composer with text still in it.
-     */
-    it("preserves the queue selection when no list is being navigated", () => {
-      const state = useKeyboardStore.getState();
-      state.setIssueCount(10);
-      state.setSelectedIndex(7);
-
-      state.setIssueCount(null);
-
-      expect(useKeyboardStore.getState().selectedIndex).toBe(7);
     });
   });
 });

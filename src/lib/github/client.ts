@@ -7,6 +7,7 @@
  * and automatic retry on rate-limit 403 responses. Pagination follows GitHub's
  * per_page=100 convention with sequential page fetching.
  */
+import { z } from "zod";
 import type {
   CommentPage,
   FetchCommentsOptions,
@@ -23,6 +24,12 @@ import { REQUEST_TIMEOUT_MS } from "@/lib/provider-timing";
 
 /** GitHub REST API base URL. */
 const GITHUB_API = "https://api.github.com";
+
+const issueTriageSchema = z.object({
+  labels: z.array(z.object({ name: z.string() })),
+  assignees: z.array(z.object({ login: z.string() })),
+  state: z.enum(["open", "closed"]),
+});
 
 /**
  * Builds standard GitHub API headers with Bearer auth and API versioning.
@@ -332,8 +339,12 @@ export const githubProvider: IssueProvider = {
    * @param issueNumber - The issue number on GitHub.
    * @param token - GitHub auth token.
    * @param changes - The set of changes to apply.
+   * @param options - Whether the caller needs the values before the write.
    */
-  async updateIssue(owner, repo, issueNumber, token, changes) {
+  async updateIssue(owner, repo, issueNumber, token, changes, options) {
+    const issueUrl = `${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}`;
+    const context = { provider: "github", operation: "updateIssue", owner, repo } as const;
+
     // Every response is released here, success or failure. `readText` and
     // `discard` are what clear the request's abort timer, and a write that leaks
     // one arms an abort against a signal nobody holds for the full 30s.
@@ -352,27 +363,37 @@ export const githubProvider: IssueProvider = {
         },
       });
       if (!response.ok) {
-        const body = await readText(response);
-        throw new ProviderApiError(response.status, body, {
-          provider: "github",
-          operation: "updateIssue",
-          owner,
-          repo,
-        });
+        throw new ProviderApiError(response.status, await readText(response), context);
       }
       discard(response);
     };
 
+    let previous;
+    if (options?.capturePrevious) {
+      const response = await ghFetch(issueUrl, token);
+      if (!response.ok) {
+        throw new ProviderApiError(response.status, await readText(response), context);
+      }
+      const { labels, assignees, state } = issueTriageSchema.parse(
+        await readBody<unknown>(response)
+      );
+      previous = {
+        labels: labels.map(({ name }) => name),
+        assignees: assignees.map(({ login }) => login),
+        state,
+      };
+    }
+
     // Build the update payload
     if (changes.state) {
-      await checked(`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}`, token, {
+      await checked(issueUrl, token, {
         method: "PATCH",
         body: JSON.stringify({ state: changes.state }),
       });
     }
 
     if (changes.labels?.add?.length) {
-      await checked(`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}/labels`, token, {
+      await checked(`${issueUrl}/labels`, token, {
         method: "POST",
         body: JSON.stringify({ labels: changes.labels.add }),
       });
@@ -380,27 +401,26 @@ export const githubProvider: IssueProvider = {
 
     if (changes.labels?.remove?.length) {
       for (const label of changes.labels.remove) {
-        await checked(
-          `${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}/labels/${encodeURIComponent(label)}`,
-          token,
-          { method: "DELETE" }
-        );
+        await checked(`${issueUrl}/labels/${encodeURIComponent(label)}`, token, {
+          method: "DELETE",
+        });
       }
     }
 
     if (changes.assignees?.add?.length) {
-      await checked(`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}/assignees`, token, {
+      await checked(`${issueUrl}/assignees`, token, {
         method: "POST",
         body: JSON.stringify({ assignees: changes.assignees.add }),
       });
     }
 
     if (changes.assignees?.remove?.length) {
-      await checked(`${GITHUB_API}/repos/${owner}/${repo}/issues/${issueNumber}/assignees`, token, {
+      await checked(`${issueUrl}/assignees`, token, {
         method: "DELETE",
         body: JSON.stringify({ assignees: changes.assignees.remove }),
       });
     }
+    return previous;
   },
 
   /**

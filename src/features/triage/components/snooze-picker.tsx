@@ -69,7 +69,6 @@ export function SnoozePicker({ open, onOpenChange, issue, batch }: SnoozePickerP
     triage.mutate({
       issueId: issue.id,
       payload: { snoozedUntil: isoString },
-      previousPayload: { snoozedUntil: issue.triage?.snoozedUntil ?? null },
       description: "Snoozed issue",
       batch,
       // Carried by the input so a retry from the failure toast advances too.
@@ -85,7 +84,6 @@ export function SnoozePicker({ open, onOpenChange, issue, batch }: SnoozePickerP
     triage.mutate({
       issueId: issue.id,
       payload: { snoozedUntil: null },
-      previousPayload: { snoozedUntil: issue.triage?.snoozedUntil ?? null },
       description: "Unsnoozed issue",
       batch,
     });
