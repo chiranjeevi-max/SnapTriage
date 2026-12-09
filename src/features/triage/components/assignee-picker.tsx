@@ -87,17 +87,12 @@ export function AssigneePicker({ open, onOpenChange, issue, batch }: AssigneePic
     if (!issue) return;
     const isAssigned = currentAssignees.has(username);
     const payload = isAssigned
-      ? { assignees: { add: [] as string[], remove: [username] } }
-      : { assignees: { add: [username], remove: [] as string[] } };
-
-    const previousPayload = isAssigned
-      ? { assignees: { add: [username], remove: [] as string[] } }
-      : { assignees: { add: [] as string[], remove: [username] } };
+      ? { assignees: { remove: [username] } }
+      : { assignees: { add: [username] } };
 
     triage.mutate({
       issueId: issue.id,
       payload,
-      previousPayload,
       description: isAssigned ? `Unassigned ${username}` : `Assigned ${username}`,
       batch,
     });

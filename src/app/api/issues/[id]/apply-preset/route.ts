@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { findPresetRow, toPreset } from "@/features/presets/preset-repository";
-import { effectiveTriageState, resolvePreset } from "@/features/presets/types";
+import { effectiveTriageState, invertToPayload, resolvePreset } from "@/features/presets/types";
 import type { PendingChanges } from "@/features/triage/types";
 import {
   applyTriage,
@@ -123,6 +123,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     mode: result.mode,
     noChange: false,
     applied: result.applied,
+    inverse: invertToPayload(resolution, result.previous, result.staged),
+    pendingChanges: result.pendingChanges,
     // Present when the provider accepted the change but the local row could not
     // be recorded. Forwarded rather than dropped, so the caller can say so
     // instead of reporting a clean write.
@@ -134,6 +136,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     previous: result.previous,
     // What the push will apply, so the inverse can restore a staged removal the
     // preset cancelled rather than merging an empty diff.
-    staged: mode === "batch" ? staged : null,
+    staged: result.staged,
   });
 }

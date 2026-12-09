@@ -84,17 +84,12 @@ export function LabelPicker({ open, onOpenChange, issue, batch }: LabelPickerPro
     if (!issue) return;
     const isApplied = currentLabels.has(labelName);
     const payload = isApplied
-      ? { labels: { add: [] as string[], remove: [labelName] } }
-      : { labels: { add: [labelName], remove: [] as string[] } };
-
-    const previousPayload = isApplied
-      ? { labels: { add: [labelName], remove: [] as string[] } }
-      : { labels: { add: [] as string[], remove: [labelName] } };
+      ? { labels: { remove: [labelName] } }
+      : { labels: { add: [labelName] } };
 
     triage.mutate({
       issueId: issue.id,
       payload,
-      previousPayload,
       description: isApplied ? `Removed label "${labelName}"` : `Added label "${labelName}"`,
       batch,
     });

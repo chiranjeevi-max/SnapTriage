@@ -20,21 +20,23 @@ import type { IssueWithTriage } from "@/features/inbox/use-issues";
 
 /**
  * Attaches a global keydown listener that dispatches matched shortcuts.
- * Must be called once in the inbox view with the current issue list.
+ * The workbench supplies the current actionable queue issue.
  *
- * @param issues - Current issue list (forwarded to action dispatch).
+ * @param issue - The selected visible issue, if any.
  * @param options - Optional handlers for actions that belong to a view rather
  *                  than the dispatcher; see {@link KeyboardActionOptions}.
  */
-export function useKeyboardShortcuts(issues: IssueWithTriage[], options?: KeyboardActionOptions) {
+export function useKeyboardShortcuts(
+  issue: IssueWithTriage | null,
+  options?: KeyboardActionOptions
+) {
   const overlayOpen = useKeyboardStore((s) => s.overlayOpen);
   const isAnyPickerOpen = useKeyboardStore((s) => s.isAnyPickerOpen);
-  const execute = useKeyboardActions(issues, options);
+  const execute = useKeyboardActions(issue, options);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      // Don't fire shortcuts when typing in inputs
-      if (isEditableElement(event.target)) return;
+      if (event.defaultPrevented || isEditableElement(event.target)) return;
 
       // Don't fire shortcuts when any picker dialog is open
       if (isAnyPickerOpen() || useKeyboardStore.getState().paletteOpen) return;

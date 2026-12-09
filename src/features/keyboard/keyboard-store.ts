@@ -3,11 +3,18 @@
  *
  * Zustand store for keyboard-driven UI state.
  *
- * Holds the selected issue index, issue count, overlay toggle, and picker
- * open/close flags. The store is consumed by the inbox view, keyboard shortcut
+ * Holds the queue cursor, overlay toggle, and picker targets. The store is consumed by the inbox view, keyboard shortcut
  * hooks, and triage picker components.
  */
 import { create } from "zustand";
+
+export interface QueueCursor {
+  issueId: string;
+  index: number;
+}
+
+export type TriagePicker = "labels" | "assignees" | "snooze" | "presets";
+type PickerTarget = { kind: TriagePicker; issueId: string };
 
 /**
  * Shape of the keyboard store state and actions.
@@ -15,8 +22,7 @@ import { create } from "zustand";
  * re-render components only when their selected slice changes.
  */
 interface KeyboardState {
-  selectedIndex: number;
-  issueCount: number;
+  queueCursor: QueueCursor | null;
   /**
    * Whether the reading pane shows its issue.
    *
@@ -35,10 +41,7 @@ interface KeyboardState {
    * inbox, can run from a command inside it.
    */
   paletteOpen: boolean;
-  labelPickerOpen: boolean;
-  assigneePickerOpen: boolean;
-  snoozePickerOpen: boolean;
-  presetPickerOpen: boolean;
+  triagePicker: PickerTarget | null;
   savedReplyPickerOpen: boolean;
   followUpPanelOpen: boolean;
   /**
@@ -72,16 +75,11 @@ interface KeyboardState {
   advanceFromIssueId: string | null;
   requestAdvance: (issueId: string) => void;
   clearAdvance: () => void;
-  setSelectedIndex: (i: number) => void;
-  setIssueCount: (n: number | null) => void;
-  moveSelection: (delta: number, options?: { openDetail?: boolean }) => void;
+  setQueueCursor: (cursor: QueueCursor | null) => void;
   setDetailOpen: (open: boolean) => void;
   toggleOverlay: () => void;
   setPaletteOpen: (open: boolean) => void;
-  setLabelPickerOpen: (open: boolean) => void;
-  setAssigneePickerOpen: (open: boolean) => void;
-  setSnoozePickerOpen: (open: boolean) => void;
-  setPresetPickerOpen: (open: boolean) => void;
+  setTriagePicker: (target: PickerTarget | null) => void;
   setSavedReplyPickerOpen: (open: boolean) => void;
   setFollowUpPanelOpen: (open: boolean) => void;
   setTriageMenuOpen: (open: boolean) => void;
@@ -93,15 +91,11 @@ interface KeyboardState {
 
 /** Global keyboard/UI state store. */
 export const useKeyboardStore = create<KeyboardState>((set, get) => ({
-  selectedIndex: 0,
-  issueCount: 0,
+  queueCursor: null,
   detailOpen: true,
   overlayOpen: false,
   paletteOpen: false,
-  labelPickerOpen: false,
-  assigneePickerOpen: false,
-  snoozePickerOpen: false,
-  presetPickerOpen: false,
+  triagePicker: null,
   savedReplyPickerOpen: false,
   followUpPanelOpen: false,
   triageMenuOpen: false,
@@ -109,43 +103,13 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
   followUpArmRequested: null,
   advanceFromIssueId: null,
 
-  setSelectedIndex: (i) => set({ selectedIndex: i }),
+  setQueueCursor: (queueCursor) => set({ queueCursor }),
   setDetailOpen: (open) => set({ detailOpen: open }),
-
-  /**
-   * Report the length of the list the keyboard is navigating.
-   *
-   * `null` means "no list on screen" rather than "an empty list". The two are
-   * different: an empty queue legitimately clamps the selection to zero, while a
-   * surface that is not the queue at all must leave the selection untouched so
-   * returning to it restores the row the user was on. Clamping on the
-   * follow-up surface would move the detail pane to row 0 and, if that pane is
-   * uncached, unmount the composer with text still in it.
-   */
-  setIssueCount: (n) =>
-    set((state) =>
-      n === null
-        ? { issueCount: 0 }
-        : { issueCount: n, selectedIndex: Math.min(state.selectedIndex, Math.max(0, n - 1)) }
-    ),
-
-  moveSelection: (delta, options) =>
-    set((state) => {
-      if (state.issueCount === 0) return state;
-      const next = state.selectedIndex + delta;
-      return {
-        selectedIndex: Math.max(0, Math.min(next, state.issueCount - 1)),
-        ...(options?.openDetail === false ? {} : { detailOpen: true }),
-      };
-    }),
 
   toggleOverlay: () => set((state) => ({ overlayOpen: !state.overlayOpen })),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
 
-  setLabelPickerOpen: (open) => set({ labelPickerOpen: open }),
-  setAssigneePickerOpen: (open) => set({ assigneePickerOpen: open }),
-  setSnoozePickerOpen: (open) => set({ snoozePickerOpen: open }),
-  setPresetPickerOpen: (open) => set({ presetPickerOpen: open }),
+  setTriagePicker: (triagePicker) => set({ triagePicker }),
   setSavedReplyPickerOpen: (open) => set({ savedReplyPickerOpen: open }),
   setFollowUpPanelOpen: (open) => set({ followUpPanelOpen: open }),
   setTriageMenuOpen: (open) => set({ triageMenuOpen: open }),
@@ -161,10 +125,7 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
   isAnyPickerOpen: () => {
     const s = get();
     return (
-      s.labelPickerOpen ||
-      s.assigneePickerOpen ||
-      s.snoozePickerOpen ||
-      s.presetPickerOpen ||
+      s.triagePicker !== null ||
       s.savedReplyPickerOpen ||
       s.followUpPanelOpen ||
       s.triageMenuOpen ||
@@ -174,15 +135,11 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
 
   reset: () =>
     set({
-      selectedIndex: 0,
-      issueCount: 0,
+      queueCursor: null,
       detailOpen: true,
       overlayOpen: false,
       paletteOpen: false,
-      labelPickerOpen: false,
-      assigneePickerOpen: false,
-      snoozePickerOpen: false,
-      presetPickerOpen: false,
+      triagePicker: null,
       savedReplyPickerOpen: false,
       followUpPanelOpen: false,
       triageMenuOpen: false,

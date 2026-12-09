@@ -14,7 +14,7 @@
 
 import { create } from "zustand";
 import { toast } from "sonner";
-import type { TriageAction } from "./types";
+import type { TriageAction, TriageWrite } from "@/features/triage/types";
 
 /** A staged action with the order stamp shared by both stacks. */
 export interface StagedUndoAction extends TriageAction {
@@ -113,5 +113,27 @@ export function showUndoToast(description: string, onUndo: () => void) {
       label: "Undo",
       onClick: onUndo,
     },
+  });
+}
+
+export function recordTriageUndo(
+  issueId: string,
+  write: TriageWrite,
+  description: string,
+  reverse: (action: TriageAction) => void
+) {
+  if (!Object.keys(write.inverse).length) {
+    if (write.mode === "live") toast(description);
+    return;
+  }
+  const action = { issueId, payload: write.applied, previousPayload: write.inverse, description };
+  const history = useUndoStore.getState();
+  if (write.mode === "batch") {
+    history.push(action);
+    return;
+  }
+  const id = history.pushLive(action);
+  showUndoToast(description, () => {
+    if (history.removeLive(id)) reverse(action);
   });
 }

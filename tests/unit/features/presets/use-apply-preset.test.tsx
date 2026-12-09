@@ -16,31 +16,16 @@ import { useApplyPreset } from "@/features/presets/use-apply-preset";
 import { resolvePreset } from "@/features/presets/types";
 import type { ApplyPresetInput } from "@/features/presets/use-apply-preset";
 import type { IssueWithTriage } from "@/features/inbox/use-issues";
+import { useUndoStore } from "@/features/triage/use-undo";
 
-const { toastMock, toastError, toastSuccess, showUndoToast, pushUndo, pushLive, removeLive } =
-  vi.hoisted(() => ({
-    toastMock: vi.fn(),
-    toastError: vi.fn(),
-    toastSuccess: vi.fn(),
-    showUndoToast: vi.fn(),
-    pushUndo: vi.fn(),
-    pushLive: vi.fn(),
-    removeLive: vi.fn(),
-  }));
+const { toastMock, toastError, toastSuccess } = vi.hoisted(() => ({
+  toastMock: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
 
 vi.mock("sonner", () => ({
   toast: Object.assign(toastMock, { error: toastError, success: toastSuccess }),
-}));
-
-vi.mock("@/features/triage/use-undo", () => ({
-  showUndoToast,
-  useUndoStore: (
-    selector: (state: {
-      push: typeof pushUndo;
-      pushLive: typeof pushLive;
-      removeLive: typeof removeLive;
-    }) => unknown
-  ) => selector({ push: pushUndo, pushLive, removeLive }),
 }));
 
 /** The issue the preset is applied to: it already has `bug` and P2. */
@@ -77,7 +62,7 @@ describe("useApplyPreset", () => {
     queryClient.setQueryData(["issue", "issue-1"], ISSUE);
     global.fetch = vi.fn();
     vi.clearAllMocks();
-    pushLive.mockReturnValue("live-1");
+    useUndoStore.getState().clear();
   });
 
   const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -103,7 +88,7 @@ describe("useApplyPreset", () => {
         noChange: false,
         applied: PREVIEW.payload,
         changes: PREVIEW.changes,
-        previous: { priority: 2, labels: ["triage"], assignees: [] },
+        inverse: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
       }),
     } as Response);
 
@@ -133,9 +118,12 @@ describe("useApplyPreset", () => {
     expect(toastMock).toHaveBeenCalledWith("Already applied", {
       description: "This issue already matches the preset.",
     });
-    expect(showUndoToast).not.toHaveBeenCalled();
-    expect(pushUndo).not.toHaveBeenCalled();
-    expect(pushLive).not.toHaveBeenCalled();
+    expect(toastMock).not.toHaveBeenCalledWith(
+      'Applied "Confirmed bug"',
+      expect.objectContaining({ action: expect.anything() })
+    );
+    expect(useUndoStore.getState().stack).toEqual([]);
+    expect(useUndoStore.getState().liveStack).toEqual([]);
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
@@ -148,7 +136,7 @@ describe("useApplyPreset", () => {
         noChange: false,
         applied: PREVIEW.payload,
         changes: PREVIEW.changes,
-        previous: { priority: 2, labels: ["triage"], assignees: [] },
+        inverse: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
       }),
     } as Response);
 
@@ -157,25 +145,29 @@ describe("useApplyPreset", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(showUndoToast).toHaveBeenCalledTimes(1);
-    const [description, onUndo] = showUndoToast.mock.calls[0] as [string, () => void];
-    expect(description).toBe('Applied "Confirmed bug"');
-    expect(pushUndo).not.toHaveBeenCalled();
-    expect(pushLive).toHaveBeenCalledWith({
-      issueId: "issue-1",
-      payload: PREVIEW.payload,
-      previousPayload: expect.objectContaining({ priority: 2 }),
+    const description = 'Applied "Confirmed bug"';
+    expect(toastMock).toHaveBeenCalledWith(
       description,
-    });
-
-    // Firing the undo re-PATCHes the inverse: priority back to P2, `confirmed`
-    // removed, and `bug` — which the issue already had — left alone.
-    removeLive.mockReturnValue({ issueId: "issue-1" });
-    vi.mocked(global.fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ ok: true }),
-    } as Response);
-    onUndo();
+      expect.objectContaining({ action: { label: "Undo", onClick: expect.any(Function) } })
+    );
+    expect(useUndoStore.getState().stack).toEqual([]);
+    expect(useUndoStore.getState().liveStack).toEqual([
+      expect.objectContaining({
+        issueId: "issue-1",
+        payload: PREVIEW.payload,
+        previousPayload: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
+        description,
+      }),
+    ]);
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        mode: "live",
+        applied: { priority: 2, labels: { remove: ["confirmed"] } },
+        inverse: PREVIEW.payload,
+      })
+    );
+    toastMock.mock.calls[0][1].action.onClick();
 
     await waitFor(() =>
       expect(global.fetch).toHaveBeenCalledWith("/api/issues/issue-1", {
@@ -198,7 +190,7 @@ describe("useApplyPreset", () => {
         noChange: false,
         applied: PREVIEW.payload,
         changes: PREVIEW.changes,
-        previous: { priority: 2, labels: ["triage"], assignees: [] },
+        inverse: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
       }),
     } as Response);
 
@@ -212,18 +204,23 @@ describe("useApplyPreset", () => {
     const [, init] = vi.mocked(global.fetch).mock.calls[0];
     expect(JSON.parse(String(init?.body))).toEqual({ presetId: "preset-1", batch: true });
 
-    expect(showUndoToast).not.toHaveBeenCalled();
-    expect(pushUndo).toHaveBeenCalledWith({
-      issueId: "issue-1",
-      payload: PREVIEW.payload,
-      previousPayload: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
-      description: 'Applied "Confirmed bug"',
-    });
+    expect(toastMock).not.toHaveBeenCalledWith(
+      'Applied "Confirmed bug"',
+      expect.objectContaining({ action: expect.anything() })
+    );
+    expect(useUndoStore.getState().stack).toEqual([
+      expect.objectContaining({
+        issueId: "issue-1",
+        payload: PREVIEW.payload,
+        previousPayload: { priority: 2, labels: { add: [], remove: ["confirmed"] } },
+        description: 'Applied "Confirmed bug"',
+      }),
+    ]);
   });
 
   /**
    * @target useApplyPreset
-   * @dependencies invertToPayload
+   * @dependencies recordTriageUndo
    * @scenario Batch: the apply added a label that was already staged for removal
    * @expectedOutput The staged undo puts the removal back. The apply cancels the
    *                 staged removal by adding the label, so undoing it only through
@@ -239,9 +236,7 @@ describe("useApplyPreset", () => {
         noChange: false,
         applied: { labels: { add: ["bug"], remove: [] } },
         changes: [{ kind: "label", value: "bug", operation: "+" }],
-        // The label is still in the cached set: the removal was staged, not applied.
-        previous: { priority: null, labels: ["bug", "triage"], assignees: [] },
-        staged: { labels: { add: ["bug"], remove: ["bug"] } },
+        inverse: { labels: { add: [], remove: ["bug"] } },
       }),
     } as Response);
 
@@ -250,11 +245,11 @@ describe("useApplyPreset", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(pushUndo).toHaveBeenCalledWith(
+    expect(useUndoStore.getState().stack).toEqual([
       expect.objectContaining({
         previousPayload: { labels: { add: [], remove: ["bug"] } },
-      })
-    );
+      }),
+    ]);
   });
 
   it("surfaces the server's rejection verbatim and restores the cache", async () => {
@@ -269,8 +264,11 @@ describe("useApplyPreset", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(toastError).toHaveBeenCalledWith("Preset and issue belong to different repositories");
-    expect(showUndoToast).not.toHaveBeenCalled();
-    expect(pushUndo).not.toHaveBeenCalled();
+    expect(toastMock).not.toHaveBeenCalledWith(
+      'Applied "Confirmed bug"',
+      expect.objectContaining({ action: expect.anything() })
+    );
+    expect(useUndoStore.getState().stack).toEqual([]);
     expect(queryClient.getQueryData<IssueWithTriage[]>(["issues", "all", "open"])).toEqual([ISSUE]);
   });
 });

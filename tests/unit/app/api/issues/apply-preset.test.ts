@@ -522,6 +522,7 @@ describe("POST /api/issues/:id/apply-preset — response", () => {
       mode: "live",
       noChange: false,
       applied: { priority: 2, labels: { add: ["bug"] } },
+      inverse: { priority: null, labels: { add: [], remove: ["bug"] } },
       changes: [
         { kind: "priority", value: "P2", operation: "+" },
         { kind: "label", value: "triage", operation: "=" },

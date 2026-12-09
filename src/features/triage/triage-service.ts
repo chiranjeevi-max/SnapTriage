@@ -26,14 +26,17 @@ import { getProvider } from "@/lib/providers";
 import { providerLimits, type ProviderName } from "@/lib/provider-interface";
 import { getProviderToken } from "@/features/auth/get-provider-token";
 import {
+  applyNameChanges,
+  effectiveTriageState,
   mergePendingChanges,
   type PendingChanges,
   type TriagePayload,
+  type TriageWrite,
 } from "@/features/triage/types";
 import { apiLogger } from "@/lib/logger";
 
 /** How a triage write landed: written to the provider, or staged for a batch push. */
-export type TriageMode = "live" | "batch";
+export type TriageMode = TriageWrite["mode"];
 
 /** One triage write, already scoped to the user who requested it. */
 export interface ApplyTriageInput {
@@ -43,36 +46,20 @@ export interface ApplyTriageInput {
   batch?: boolean;
 }
 
-/**
- * The outcome of a triage write.
- *
- * Expected failures — a missing issue, a read-only repository, a provider
- * rejection — are returned rather than thrown. Each one becomes a status code
- * in the route that called this service, so an exception would only be
- * re-caught at the boundary it came from.
- */
 /** The triage values a write replaced, as read inside the same operation. */
-export interface ReplacedValues {
+interface ReplacedValues {
   priority: number | null;
   labels: string[];
   assignees: string[];
 }
 
-export type ApplyTriageResult =
-  /**
-   * `warning` is present when the provider accepted the change but recording it
-   * locally failed. It stays `ok: true` because upstream really did change:
-   * rolling the optimistic update back would show values the provider no longer
-   * holds. The next sync repairs the local row.
-   */
-  | {
-      ok: true;
-      mode: TriageMode;
-      applied: TriagePayload;
-      previous: ReplacedValues;
-      warning?: string;
-    }
-  | { ok: false; status: number; error: string };
+type AppliedTriage = TriageWrite & {
+  ok: true;
+  previous: ReplacedValues;
+  staged: PendingChanges | null;
+};
+
+export type ApplyTriageResult = AppliedTriage | { ok: false; status: number; error: string };
 
 /**
  * What to tell the user when the provider accepted a write that could not be
@@ -182,29 +169,82 @@ function personalFields(payload: TriagePayload): Record<string, unknown> | null 
  * @param payload - The payload the provider accepted.
  * @returns The columns to write, or `null` when no provider field was touched.
  */
-function providerFields(
-  issue: { labels: string[]; assignees: string[] },
-  payload: TriagePayload
-): Record<string, unknown> | null {
-  const fields: Record<string, unknown> = {};
+type IssueFields = Pick<typeof issues.$inferSelect, "labels" | "assignees" | "state">;
+type PersonalFields = Pick<
+  typeof triageState.$inferSelect,
+  "priority" | "snoozedUntil" | "dismissed"
+>;
+
+function providerFields(issue: IssueFields, payload: TriagePayload): Partial<IssueFields> {
+  const fields: Partial<IssueFields> = {};
 
   if (payload.labels) {
-    const current = new Set(issue.labels ?? []);
-    for (const label of payload.labels.add ?? []) current.add(label);
-    for (const label of payload.labels.remove ?? []) current.delete(label);
-    fields.labels = [...current];
+    fields.labels = applyNameChanges(issue.labels ?? [], payload.labels);
   }
 
   if (payload.assignees) {
-    const current = new Set(issue.assignees ?? []);
-    for (const login of payload.assignees.add ?? []) current.add(login);
-    for (const login of payload.assignees.remove ?? []) current.delete(login);
-    fields.assignees = [...current];
+    fields.assignees = applyNameChanges(issue.assignees ?? [], payload.assignees);
   }
 
   if (payload.state) fields.state = payload.state;
 
-  return Object.keys(fields).length === 0 ? null : fields;
+  return fields;
+}
+
+function reverseNames(before: string[], after: string[]): TriagePayload["labels"] {
+  const oldNames = new Set(before.map((name) => name.toLowerCase()));
+  const newNames = new Set(after.map((name) => name.toLowerCase()));
+  const add = before.filter((name) => !newNames.has(name.toLowerCase()));
+  const remove = after.filter((name) => !oldNames.has(name.toLowerCase()));
+  return add.length || remove.length ? { add, remove } : undefined;
+}
+
+function appliedWrite(
+  mode: TriageMode,
+  applied: TriagePayload,
+  issue: IssueFields,
+  personal: PersonalFields | null,
+  batch?: { before: PendingChanges | null; after: PendingChanges }
+): AppliedTriage {
+  const before = effectiveTriageState(issue, batch?.before);
+  const after = batch ? effectiveTriageState(issue, batch.after) : providerFields(issue, applied);
+  const inverse: TriagePayload = {};
+  if (applied.priority !== undefined && applied.priority !== (personal?.priority ?? null)) {
+    inverse.priority = personal?.priority ?? null;
+  }
+  if (applied.snoozedUntil !== undefined) {
+    const previous = personal?.snoozedUntil?.toISOString() ?? null;
+    if (applied.snoozedUntil !== previous) inverse.snoozedUntil = previous;
+  }
+  if (applied.dismissed !== undefined && applied.dismissed !== (personal?.dismissed ?? false)) {
+    inverse.dismissed = personal?.dismissed ?? false;
+  }
+  if (applied.state) {
+    const state = batch?.before?.state ?? (issue.state === "closed" ? "closed" : "open");
+    if (state !== applied.state) inverse.state = state;
+  }
+  const labels =
+    applied.labels && after.labels ? reverseNames(before.labels, after.labels) : undefined;
+  if (labels) inverse.labels = labels;
+  const assignees =
+    applied.assignees && after.assignees
+      ? reverseNames(before.assignees, after.assignees)
+      : undefined;
+  if (assignees) inverse.assignees = assignees;
+
+  return {
+    ok: true,
+    mode,
+    applied,
+    inverse,
+    previous: {
+      priority: personal?.priority ?? null,
+      labels: issue.labels ?? [],
+      assignees: issue.assignees ?? [],
+    },
+    staged: batch?.before ?? null,
+    pendingChanges: batch?.after,
+  };
 }
 
 /**
@@ -235,15 +275,6 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
   const context = await loadTriageContext(userId, issueId);
   if (!context) return { ok: false, status: 404, error: "Issue not found" };
   const { issue, repo, triage } = context;
-
-  // Captured from the same read the write is computed from. A snapshot taken by a
-  // caller before this call can name values another writer has already replaced,
-  // and an undo built from it would restore a state the issue never had.
-  const previous: ReplacedValues = {
-    priority: triage?.priority ?? null,
-    labels: [...(issue.labels ?? [])],
-    assignees: [...(issue.assignees ?? [])],
-  };
 
   const { labels, assignees, state } = payload;
   const touchesProvider = Boolean(labels || assignees || state);
@@ -311,27 +342,24 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
 
   if (mode === "batch") {
     if (!personal && !touchesProvider) {
-      return { ok: true, mode, applied: payload, previous };
+      return appliedWrite(mode, payload, issue, triage);
     }
 
     const triageId = await ensureTriageRow();
 
     if (touchesProvider) {
-      // Compare-and-set on `updatedAt`. A merge is read-modify-write, so two tabs
-      // staging at once would otherwise both merge their own snapshot and the
-      // later write would drop the earlier one's values. The write is conditional
-      // on the row being unchanged since it was read; a lost race is retried
-      // against the row the winner left behind rather than silently overwritten.
+      // Retry against the winning revision so concurrent staging keeps both changes.
       for (let attempt = 0; attempt < STAGE_RETRIES; attempt++) {
         const current = await typedDb
-          .select({ revision: triageState.revision, pendingChanges: triageState.pendingChanges })
+          .select()
           .from(triageState)
-          .where(eq(triageState.id, triageId));
+          .where(and(eq(triageState.id, triageId), eq(triageState.userId, userId)));
         const seen = current[0];
         if (!seen) break;
 
+        const staged = seen.pendingChanges as PendingChanges | null;
         const merged = mergePendingChanges(
-          (seen.pendingChanges ?? {}) as PendingChanges,
+          staged ?? {},
           { labels, assignees, state },
           // What the issue carries upstream. A removal of a label that is staged
           // as an addition is only real when the issue already has it, and the
@@ -339,6 +367,7 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
           issue.labels ?? [],
           issue.assignees ?? []
         );
+        const write = appliedWrite(mode, payload, issue, seen, { before: staged, after: merged });
         const written = await typedDb
           .update(triageState)
           .set({
@@ -350,7 +379,13 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
             revision: seen.revision + 1,
             updatedAt: new Date(),
           })
-          .where(and(eq(triageState.id, triageId), eq(triageState.revision, seen.revision)))
+          .where(
+            and(
+              eq(triageState.id, triageId),
+              eq(triageState.userId, userId),
+              eq(triageState.revision, seen.revision)
+            )
+          )
           .returning({ id: triageState.id });
 
         if (written.length > 0) {
@@ -358,7 +393,7 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
             { issueId, mode, durationMs: Math.round(performance.now() - startedAt) },
             "Triage write staged for batch push"
           );
-          return { ok: true, mode, applied: payload, previous };
+          return write;
         }
       }
 
@@ -369,17 +404,21 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
       };
     }
 
+    const write = appliedWrite(mode, payload, issue, triageRow);
     await typedDb
       .update(triageState)
       .set({ ...personal, updatedAt: new Date() })
-      .where(eq(triageState.id, triageId));
+      .where(and(eq(triageState.id, triageId), eq(triageState.userId, userId)));
 
     apiLogger.info(
       { issueId, mode, durationMs: Math.round(performance.now() - startedAt) },
       "Triage write staged for batch push"
     );
-    return { ok: true, mode, applied: payload, previous };
+    return write;
   }
+
+  const write = appliedWrite(mode, payload, issue, triage);
+  const cacheUpdate = providerFields(issue, payload);
 
   if (touchesProvider) {
     const token = await getProviderToken(userId, repo.provider as ProviderName);
@@ -411,9 +450,11 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
   // the cache disagreeing with upstream, and a sync would otherwise silently
   // revert the change the user just saw succeed.
   try {
-    if (touchesProvider) {
-      const cacheUpdate = providerFields(issue, payload);
-      if (cacheUpdate) await typedDb.update(issues).set(cacheUpdate).where(eq(issues.id, issueId));
+    if (Object.keys(cacheUpdate).length > 0) {
+      await typedDb
+        .update(issues)
+        .set(cacheUpdate)
+        .where(and(eq(issues.id, issueId), eq(issues.repoId, repo.id)));
     }
 
     if (personal) {
@@ -421,7 +462,7 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
       await typedDb
         .update(triageState)
         .set({ ...personal, updatedAt: new Date() })
-        .where(eq(triageState.id, triageId));
+        .where(and(eq(triageState.id, triageId), eq(triageState.userId, userId)));
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -444,10 +485,7 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
     // rather than roll back to values upstream no longer holds.
     //
     return {
-      ok: true,
-      mode,
-      applied: payload,
-      previous,
+      ...write,
       warning: localRecordingFailureMessage(repo.provider, payload),
     };
   }
@@ -456,5 +494,5 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
     { issueId, mode, durationMs: Math.round(performance.now() - startedAt) },
     "Triage write completed"
   );
-  return { ok: true, mode, applied: payload, previous };
+  return write;
 }

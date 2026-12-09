@@ -62,6 +62,46 @@ export interface PendingChanges {
   state?: "open" | "closed";
 }
 
+/** The write that landed and the payload needed to reverse it. */
+export interface TriageWrite {
+  mode: "live" | "batch";
+  applied: TriagePayload;
+  inverse: TriagePayload;
+  pendingChanges?: PendingChanges;
+  warning?: string;
+}
+
+type ProviderNames = { labels: string[]; assignees: string[] };
+
+export function applyNameChanges(
+  current: string[],
+  { add = [], remove = [] }: NonNullable<TriagePayload["labels"]>
+): string[] {
+  const names = new Map(current.map((name) => [name.toLowerCase(), name]));
+  for (const name of add) {
+    const key = name.toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+  }
+  for (const name of remove) names.delete(name.toLowerCase());
+  return [...names.values()];
+}
+
+/** Labels and assignees the issue will have after a batch push. */
+export function effectiveTriageState(
+  issue: ProviderNames,
+  pending: Pick<PendingChanges, "labels" | "assignees"> | null | undefined
+): ProviderNames {
+  const apply = (current: string[], diff: PendingChanges["labels"]) => {
+    if (!diff) return current;
+    return applyNameChanges(applyNameChanges(current, { remove: diff.remove }), { add: diff.add });
+  };
+
+  return {
+    labels: apply(issue.labels, pending?.labels),
+    assignees: apply(issue.assignees, pending?.assignees),
+  };
+}
+
 /**
  * Merge a new triage payload into existing pending changes.
  * Handles deduplication and cancellation logic for labels and assignees

@@ -144,7 +144,12 @@ describe("PATCH /api/issues/:id", () => {
     const res = await patchIssue({ priority: 1, labels: { add: ["bug"] } });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({
+      ok: true,
+      mode: "live",
+      applied: { priority: 1, labels: { add: ["bug"] } },
+      inverse: { priority: 3, labels: { add: [], remove: ["bug"] } },
+    });
 
     const log = fakeDb.state.log;
     const providerIndex = log.indexOf("provider:updateIssue");
@@ -197,7 +202,13 @@ describe("PATCH /api/issues/:id", () => {
     const res = await patchIssue({ priority: 2, labels: { add: ["bug"] } });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({
+      ok: true,
+      mode: "batch",
+      applied: { priority: 2, labels: { add: ["bug"] } },
+      inverse: { priority: null, labels: { add: [], remove: ["bug"] } },
+      pendingChanges: { labels: { add: ["bug"], remove: [] } },
+    });
     expect(mockGetProvider).not.toHaveBeenCalled();
     expect(fakeDb.state.rows.triage_state[0].batchPending).toBe(true);
     expect(fakeDb.state.rows.triage_state[0].pendingChanges).toEqual({
@@ -234,6 +245,23 @@ describe("PATCH /api/issues/:id", () => {
     expect(staged.assignees?.add ?? []).toContain("octocat");
   });
 
+  it("undoes a staged write to the previous staged values", async () => {
+    fakeDb.state.rows.repo.push(repoRow({ syncMode: "batch" }));
+    fakeDb.state.rows.issue.push(issueRow({ labels: ["bug"], state: "open" }));
+    const pending = { labels: { add: [], remove: ["bug"] }, state: "closed" as const };
+    fakeDb.state.rows.triage_state.push(triageRow({ batchPending: true, pendingChanges: pending }));
+
+    const stage = await patchIssue({ labels: { add: ["bug"] }, state: "open" });
+    expect(stage.status).toBe(200);
+    expect(stage.body).toMatchObject({ mode: "batch", inverse: pending });
+
+    const { inverse } = stage.body as { inverse: typeof pending };
+    const undo = await patchIssue({ ...inverse, batch: true });
+    expect(undo.status).toBe(200);
+    expect(fakeDb.state.rows.triage_state[0].pendingChanges).toEqual(pending);
+    expect(mockGetProvider).not.toHaveBeenCalled();
+  });
+
   /**
    * @target PATCH /api/issues/:id
    * @dependencies applyTriage
@@ -265,7 +293,10 @@ describe("PATCH /api/issues/:id", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       ok: true,
-      warning: expect.stringContaining("accepted the change") as unknown as string,
+      mode: "live",
+      applied: { priority: 0, labels: { add: ["bug"] } },
+      inverse: { priority: 3, labels: { add: [], remove: ["bug"] } },
+      warning: expect.stringContaining("accepted the change"),
     });
     expect(updateIssue).toHaveBeenCalledTimes(1);
     expect(fakeDb.state.rows.issue[0].labels).toEqual(["bug"]);
