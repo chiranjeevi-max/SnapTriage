@@ -119,6 +119,51 @@ describe("Inbox workbench", () => {
     expect(await screen.findByRole("heading", { name: issue.title })).toBeDefined();
   });
 
+  it("keeps a pinned follow-up in the reading pane when switching surfaces", async () => {
+    const other = { ...issue, id: "queue-only", title: "Issue in the queue" };
+    renderInbox({ queue: [other] });
+    await screen.findByRole("heading", { name: other.title });
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: issue.title }));
+    await screen.findByRole("heading", { name: issue.title });
+
+    fireEvent.click(screen.getByText("Follow-ups", { exact: true }));
+
+    expect(screen.getByRole("heading", { name: issue.title })).toBeDefined();
+    expect(useKeyboardStore.getState().queueCursor?.issueId).toBe(other.id);
+  });
+
+  it("returns focus to the keyboard opener when Escape closes Presets", async () => {
+    renderInbox();
+    await screen.findByRole("heading", { name: issue.title });
+    const opener = screen.getByRole("button", { name: "Dismiss" });
+    opener.focus();
+    fireEvent.keyDown(opener, { key: "t" });
+
+    const picker = await screen.findByRole("dialog", { name: "Presets" });
+    fireEvent.keyDown(within(picker).getByRole("combobox"), { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(screen.queryByRole("dialog", { name: "Presets" })).toBeNull();
+  });
+
+  it("returns focus to More when closing Presets opened from its menu", async () => {
+    renderInbox();
+    await screen.findByRole("heading", { name: issue.title });
+    const more = screen.getByRole("button", { name: "More" });
+    more.focus();
+    fireEvent.keyDown(more, { key: "Enter" });
+    const menuItem = await screen.findByRole("menuitem", { name: /use a saved decision/i });
+    menuItem.focus();
+    fireEvent.click(menuItem);
+
+    const picker = await screen.findByRole("dialog", { name: "Presets" });
+    fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(more));
+    expect(screen.queryByRole("dialog", { name: "Presets" })).toBeNull();
+  });
+
   it("opens the chosen follow-up when switching from Open to All shifts its row", async () => {
     const first = {
       ...issue,

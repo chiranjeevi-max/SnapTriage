@@ -84,18 +84,27 @@ describe("gitlabProvider.updateIssue", () => {
     });
   });
 
-  it("removes an assignee without unassigning the others", async () => {
+  it.each(["bob", "BOB"])("removes %s without unassigning the others", async (username) => {
     const requests = fakeGitLab({ alice: 503, bob: 503 });
 
-    await gitlabProvider.updateIssue("group", "app", 5, "glpat-token", {
-      assignees: { remove: ["bob"] },
-    });
+    const previous = await gitlabProvider.updateIssue(
+      "group",
+      "app",
+      5,
+      "glpat-token",
+      { assignees: { remove: [username] } },
+      { capturePrevious: true }
+    );
 
-    expect(requests.at(-1)).toEqual({
-      method: "PUT",
-      path: ISSUE_PATH,
-      body: { assignee_ids: "1" },
+    expect(previous).toEqual({
+      assignees: ["alice", "bob"],
+      labels: ["wontfix"],
+      state: "open",
     });
+    expect(requests).toEqual([
+      { method: "GET", path: ISSUE_PATH, body: undefined },
+      { method: "PUT", path: ISSUE_PATH, body: { assignee_ids: "1" } },
+    ]);
   });
 
   it("fails without writing when an added user does not exist", async () => {

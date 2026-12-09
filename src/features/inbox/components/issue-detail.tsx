@@ -8,7 +8,7 @@
  */
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Image from "next/image";
 import {
   CircleDot,
@@ -130,6 +130,7 @@ function IssueDetailContent({
   const { data: issue } = useIssue(issueSummary?.id);
   const triage = useTriageMutation();
   const setTriagePicker = useKeyboardStore((state) => state.setTriagePicker);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const setTriageMenuOpen = useKeyboardStore((state) => state.setTriageMenuOpen);
 
   // The flag has to be released if the pane unmounts while the menu is open,
@@ -346,7 +347,12 @@ function IssueDetailContent({
               avoid. Its `w` binding still works from the queue. */}
               <DropdownMenu onOpenChange={setTriageMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2 text-xs">
+                  <Button
+                    ref={moreButtonRef}
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 px-2 text-xs"
+                  >
                     <MoreHorizontal className="h-3.5 w-3.5" />
                     More
                   </Button>
@@ -369,7 +375,15 @@ function IssueDetailContent({
                     Snooze for later
                     {shortcutTarget && <ShortcutKbd id="snooze" className="ml-auto" />}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openPicker("presets")}>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      setTriagePicker({
+                        kind: "presets",
+                        issueId: currentIssue.id,
+                        opener: moreButtonRef.current ?? undefined,
+                      })
+                    }
+                  >
                     <Layers className="h-3.5 w-3.5" />
                     Use a saved decision
                     {shortcutTarget && <ShortcutKbd id="presets" className="ml-auto" />}

@@ -304,11 +304,14 @@ describe("POST /api/issues/:id/apply-preset — live writes", () => {
     expect(triageWriteIndex).toBeGreaterThan(providerIndex);
     expect(issueWriteIndex).toBeGreaterThan(providerIndex);
 
-    expect(updateIssue).toHaveBeenCalledWith("octo", "repo", 7, "token-abc", {
-      labels: { add: ["bug"] },
-      assignees: undefined,
-      state: undefined,
-    });
+    expect(updateIssue).toHaveBeenCalledWith(
+      "octo",
+      "repo",
+      7,
+      "token-abc",
+      { labels: { add: ["bug"] }, assignees: undefined, state: undefined },
+      { capturePrevious: true }
+    );
 
     expect(fakeDb.state.rows.triage_state[0].priority).toBe(1);
     expect(fakeDb.state.rows.issue[0].labels).toEqual(["bug"]);

@@ -63,7 +63,8 @@ export function useInboxWorkbench(
   const queueIssue = shownIssues[selectedIndex] ?? null;
   const readingTarget = resolveDetailTarget(
     pinnedIssue,
-    queueIssue ?? (surface === "follow-ups" && cursor ? { id: cursor.issueId } : null)
+    queueIssue ??
+      (!pinnedIssue && surface === "follow-ups" && cursor ? { id: cursor.issueId } : null)
   );
 
   // Remember the fallback position before the next list change. The ID is the

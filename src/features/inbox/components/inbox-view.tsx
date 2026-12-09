@@ -70,7 +70,6 @@ const PICKERS = {
   labels: LabelPicker,
   assignees: AssigneePicker,
   snooze: SnoozePicker,
-  presets: PresetPicker,
 };
 
 export function InboxView() {
@@ -132,7 +131,15 @@ export function InboxView() {
   const pickerRow = issueList.find((row) => row.id === triagePicker?.issueId);
   const pickerDetail = useIssue(pickerRow ? undefined : triagePicker?.issueId);
   const pickerIssue = pickerRow ?? pickerDetail.data ?? null;
-  const Picker = triagePicker ? PICKERS[triagePicker.kind] : null;
+  const presetsOpen = triagePicker?.kind === "presets";
+  const Picker =
+    triagePicker && triagePicker.kind !== "presets" ? PICKERS[triagePicker.kind] : null;
+  const onPickerOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) setTriagePicker(null);
+    },
+    [setTriagePicker]
+  );
 
   useEffect(() => {
     if (triagePicker && !pickerIssue && (pickerDetail.isError || pickerDetail.isSuccess)) {
@@ -570,15 +577,14 @@ export function InboxView() {
           last issue and its unsaved reply. */}
       <BatchStatusBar />
 
+      <PresetPicker
+        issue={presetsOpen ? pickerIssue : null}
+        open={presetsOpen}
+        opener={presetsOpen ? triagePicker.opener : undefined}
+        onOpenChange={onPickerOpenChange}
+      />
       {Picker && pickerIssue && (
-        <Picker
-          key={pickerIssue.id}
-          issue={pickerIssue}
-          open
-          onOpenChange={(open) => {
-            if (!open) setTriagePicker(null);
-          }}
-        />
+        <Picker key={pickerIssue.id} issue={pickerIssue} open onOpenChange={onPickerOpenChange} />
       )}
 
       {/* Dismissing a selection is the one bulk action that changes what is on

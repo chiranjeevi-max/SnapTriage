@@ -16,6 +16,7 @@ import type {
   CommentPage,
   FetchCommentsOptions,
   IssueProvider,
+  IssueTriageSnapshot,
   ProviderCollaborator,
   ProviderComment,
   ProviderIssue,
@@ -150,6 +151,10 @@ const gitlabUserSchema = z.object({ id: z.number(), username: z.string() });
 
 /** The part of a GitLab issue that assignee updates are computed from. */
 const issueAssigneesSchema = z.object({ assignees: z.array(gitlabUserSchema) });
+const issueTriageSchema = z.object({
+  labels: z.array(z.string()),
+  state: z.enum(["opened", "closed"]),
+});
 
 /** Normalise a GitLab note into the provider-neutral shape. */
 function toProviderComment(raw: {
@@ -274,8 +279,9 @@ export const gitlabProvider: IssueProvider = {
    * @param issueNumber - The issue IID on GitLab.
    * @param token - GitLab auth token.
    * @param changes - The set of changes to apply.
+   * @param options - Whether the caller needs the values before the write.
    */
-  async updateIssue(owner, repo, issueNumber, token, changes) {
+  async updateIssue(owner, repo, issueNumber, token, changes, options) {
     const baseUrl = getBaseUrl();
     const issueUrl = `${baseUrl}/api/v4/projects/${projectPath(owner, repo)}/issues/${issueNumber}`;
     const context = { provider: "gitlab", operation: "updateIssue", owner, repo };
@@ -295,36 +301,54 @@ export const gitlabProvider: IssueProvider = {
     if (changes.labels?.remove?.length) params.remove_labels = changes.labels.remove.join(",");
 
     const assignees = changes.assignees;
-    if (assignees && (assignees.add?.length || assignees.remove?.length)) {
+    const editsAssignees = assignees && (assignees.add?.length || assignees.remove?.length);
+    let previous: IssueTriageSnapshot | undefined;
+    if (editsAssignees || options?.capturePrevious) {
       const issueRes = await timedFetch(issueUrl, { headers: headers(token) });
       if (!issueRes.ok) {
         const body = await readText(issueRes);
         throw new ProviderApiError(issueRes.status, body, context);
       }
-      const current = issueAssigneesSchema.safeParse(await readJson<unknown>(issueRes));
+      const raw = await readJson<unknown>(issueRes);
+      const current = issueAssigneesSchema.safeParse(raw);
       if (!current.success) throw new Error("GitLab returned an issue in an unexpected shape");
 
-      // Current assignees come with their ids; only added usernames are looked up.
-      const ids = new Map(current.data.assignees.map((user) => [user.username, user.id]));
-      for (const username of assignees.remove ?? []) ids.delete(username);
-      for (const username of assignees.add ?? []) {
-        if (ids.has(username)) continue;
-
-        const userRes = await timedFetch(
-          `${baseUrl}/api/v4/users?username=${encodeURIComponent(username)}`,
-          { headers: headers(token) }
-        );
-        if (!userRes.ok) {
-          const body = await readText(userRes);
-          throw new ProviderApiError(userRes.status, body, context);
-        }
-        const found = z.array(gitlabUserSchema).safeParse(await readJson<unknown>(userRes));
-        if (!found.success) throw new Error("GitLab returned a user search in an unexpected shape");
-        const [user] = found.data;
-        if (!user) throw new Error(`GitLab has no user named ${username}`);
-        ids.set(username, user.id);
+      if (options?.capturePrevious) {
+        const { labels, state } = issueTriageSchema.parse(raw);
+        previous = {
+          labels,
+          state: state === "closed" ? "closed" : "open",
+          assignees: current.data.assignees.map(({ username }) => username),
+        };
       }
-      params.assignee_ids = [...ids.values()].join(",");
+
+      if (editsAssignees) {
+        // Current assignees come with their ids; only added usernames are looked up.
+        const ids = new Map(
+          current.data.assignees.map((user) => [user.username.toLowerCase(), user.id])
+        );
+        for (const username of assignees.remove ?? []) ids.delete(username.toLowerCase());
+        for (const username of assignees.add ?? []) {
+          const key = username.toLowerCase();
+          if (ids.has(key)) continue;
+
+          const userRes = await timedFetch(
+            `${baseUrl}/api/v4/users?username=${encodeURIComponent(username)}`,
+            { headers: headers(token) }
+          );
+          if (!userRes.ok) {
+            const body = await readText(userRes);
+            throw new ProviderApiError(userRes.status, body, context);
+          }
+          const found = z.array(gitlabUserSchema).safeParse(await readJson<unknown>(userRes));
+          if (!found.success)
+            throw new Error("GitLab returned a user search in an unexpected shape");
+          const [user] = found.data;
+          if (!user) throw new Error(`GitLab has no user named ${username}`);
+          ids.set(key, user.id);
+        }
+        params.assignee_ids = [...ids.values()].join(",");
+      }
     }
 
     if (Object.keys(params).length > 0) {
@@ -341,6 +365,7 @@ export const gitlabProvider: IssueProvider = {
         throw new ProviderApiError(updateRes.status, body, context);
       }
     }
+    return previous;
   },
 
   /**

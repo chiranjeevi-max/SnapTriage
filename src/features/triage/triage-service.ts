@@ -23,7 +23,7 @@ import { and, eq } from "drizzle-orm";
 import { typedDb } from "@/lib/db/query";
 import { issues, repos, triageState } from "@/lib/db/schema";
 import { getProvider } from "@/lib/providers";
-import { providerLimits, type ProviderName } from "@/lib/provider-interface";
+import { providerLimits, type IssueUpdate, type ProviderName } from "@/lib/provider-interface";
 import { getProviderToken } from "@/features/auth/get-provider-token";
 import {
   applyNameChanges,
@@ -61,6 +61,16 @@ type AppliedTriage = TriageWrite & {
 
 export type ApplyTriageResult = AppliedTriage | { ok: false; status: number; error: string };
 
+function hasProviderChanges({ labels, assignees, state }: IssueUpdate): boolean {
+  return Boolean(
+    state ||
+    labels?.add?.length ||
+    labels?.remove?.length ||
+    assignees?.add?.length ||
+    assignees?.remove?.length
+  );
+}
+
 /**
  * What to tell the user when the provider accepted a write that could not be
  * recorded locally.
@@ -78,11 +88,7 @@ export function localRecordingFailureMessage(provider: string, payload: TriagePa
   // A pair whose values all cancelled out sends nothing to the provider, which is
   // the same rule `payloadToIssueUpdate` applies. Counting it here would promise a
   // sync for a no-op.
-  const hasValues = (set?: { add?: string[]; remove?: string[] }) =>
-    (set?.add?.length ?? 0) > 0 || (set?.remove?.length ?? 0) > 0;
-
-  const providerFields =
-    hasValues(payload.labels) || hasValues(payload.assignees) || payload.state !== undefined;
+  const providerFields = hasProviderChanges(payload);
   const personalFields =
     "priority" in payload || "snoozedUntil" in payload || "dismissed" in payload;
 
@@ -175,7 +181,11 @@ type PersonalFields = Pick<
   "priority" | "snoozedUntil" | "dismissed"
 >;
 
-function providerFields(issue: IssueFields, payload: TriagePayload): Partial<IssueFields> {
+function providerFields(
+  issue: IssueFields,
+  payload: IssueUpdate,
+  provider: string
+): Partial<IssueFields> {
   const fields: Partial<IssueFields> = {};
 
   if (payload.labels) {
@@ -183,7 +193,12 @@ function providerFields(issue: IssueFields, payload: TriagePayload): Partial<Iss
   }
 
   if (payload.assignees) {
-    fields.assignees = applyNameChanges(issue.assignees ?? [], payload.assignees);
+    const { add, remove } = payload.assignees;
+    // GitLab rebuilds its assignee IDs by removing first and then adding.
+    fields.assignees =
+      provider === "gitlab"
+        ? applyNameChanges(applyNameChanges(issue.assignees, { remove }), { add })
+        : applyNameChanges(issue.assignees, payload.assignees);
   }
 
   if (payload.state) fields.state = payload.state;
@@ -204,10 +219,16 @@ function appliedWrite(
   applied: TriagePayload,
   issue: IssueFields,
   personal: PersonalFields | null,
-  batch?: { before: PendingChanges | null; after: PendingChanges }
+  {
+    batch,
+    liveAfter,
+  }: {
+    batch?: { before: PendingChanges | null; after: PendingChanges };
+    liveAfter?: Partial<IssueFields>;
+  } = {}
 ): AppliedTriage {
   const before = effectiveTriageState(issue, batch?.before);
-  const after = batch ? effectiveTriageState(issue, batch.after) : providerFields(issue, applied);
+  const after = batch ? effectiveTriageState(issue, batch.after) : liveAfter;
   const inverse: TriagePayload = {};
   if (applied.priority !== undefined && applied.priority !== (personal?.priority ?? null)) {
     inverse.priority = personal?.priority ?? null;
@@ -224,10 +245,10 @@ function appliedWrite(
     if (state !== applied.state) inverse.state = state;
   }
   const labels =
-    applied.labels && after.labels ? reverseNames(before.labels, after.labels) : undefined;
+    applied.labels && after?.labels ? reverseNames(before.labels, after.labels) : undefined;
   if (labels) inverse.labels = labels;
   const assignees =
-    applied.assignees && after.assignees
+    applied.assignees && after?.assignees
       ? reverseNames(before.assignees, after.assignees)
       : undefined;
   if (assignees) inverse.assignees = assignees;
@@ -367,7 +388,9 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
           issue.labels ?? [],
           issue.assignees ?? []
         );
-        const write = appliedWrite(mode, payload, issue, seen, { before: staged, after: merged });
+        const write = appliedWrite(mode, payload, issue, seen, {
+          batch: { before: staged, after: merged },
+        });
         const written = await typedDb
           .update(triageState)
           .set({
@@ -417,8 +440,9 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
     return write;
   }
 
-  const write = appliedWrite(mode, payload, issue, triage);
-  const cacheUpdate = providerFields(issue, payload);
+  const providerChanges = { labels, assignees, state };
+  const capturePrevious = hasProviderChanges(providerChanges);
+  let before: IssueFields = issue;
 
   if (touchesProvider) {
     const token = await getProviderToken(userId, repo.provider as ProviderName);
@@ -426,11 +450,15 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
 
     const provider = getProvider(repo.provider);
     try {
-      await provider.updateIssue(repo.owner, repo.name, issue.number, token, {
-        labels,
-        assignees,
-        state,
-      });
+      const previous = await provider.updateIssue(
+        repo.owner,
+        repo.name,
+        issue.number,
+        token,
+        providerChanges,
+        { capturePrevious }
+      );
+      if (previous) before = previous;
     } catch (err) {
       // Nothing is committed on this path: the caller's optimistic update
       // rolls back to a local state that still matches upstream.
@@ -441,6 +469,9 @@ export async function applyTriage(input: ApplyTriageInput): Promise<ApplyTriageR
       };
     }
   }
+
+  const cacheUpdate = capturePrevious ? providerFields(before, providerChanges, repo.provider) : {};
+  const write = appliedWrite(mode, payload, before, triage, { liveAfter: cacheUpdate });
 
   // Everything below runs after the provider has already accepted the write, so
   // it cannot be rolled back: a throw here would reach the route as a 500 and the

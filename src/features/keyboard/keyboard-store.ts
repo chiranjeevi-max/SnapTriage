@@ -14,7 +14,7 @@ export interface QueueCursor {
 }
 
 export type TriagePicker = "labels" | "assignees" | "snooze" | "presets";
-type PickerTarget = { kind: TriagePicker; issueId: string };
+type PickerTarget = { kind: TriagePicker; issueId: string; opener?: HTMLElement };
 
 /**
  * Shape of the keyboard store state and actions.

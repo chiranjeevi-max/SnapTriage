@@ -30,6 +30,9 @@ export interface IssueUpdate {
   state?: "open" | "closed";
 }
 
+/** Provider values used to build Undo for a live write. */
+export type IssueTriageSnapshot = Pick<ProviderIssue, "labels" | "assignees" | "state">;
+
 /**
  * One comment on an issue.
  *
@@ -158,14 +161,15 @@ export interface IssueProvider {
   /** Fetch issues from a repo, optionally since a given date */
   fetchIssues(owner: string, repo: string, token: string, since?: Date): Promise<ProviderIssue[]>;
 
-  /** Update an issue on the provider (labels, assignees, state) */
+  /** Update an issue and, when requested, return its provider values from before the write. */
   updateIssue(
     owner: string,
     repo: string,
     issueNumber: number,
     token: string,
-    changes: IssueUpdate
-  ): Promise<void>;
+    changes: IssueUpdate,
+    options?: { capturePrevious?: boolean }
+  ): Promise<IssueTriageSnapshot | void>;
 
   /** Check the authenticated user's permission level on a repo.
    * Returns `null` when the token cannot see the repository at all. */
