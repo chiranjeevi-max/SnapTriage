@@ -21,6 +21,6 @@ jobs:
       - run: npm run build
         env:
           AUTH_SECRET: lighthouse-build-secret
-      - uses: treosh/lighthouse-ci-action@v12
+      - uses: treosh/lighthouse-ci-action@v13
         with:
           configPath: "./.lighthouserc.json"
